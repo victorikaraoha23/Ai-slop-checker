@@ -102,3 +102,14 @@ Adopt infrastructure only when a concrete implemented feature requires it. Do no
 - The dependency upgrade workflow passed `npm audit --audit-level=high`, TypeScript validation, unit/API tests, the production build, and Playwright browser tests.
 - This audit result means no high- or critical-severity advisories were reported for the regenerated dependency tree at the time of the run; it is not a guarantee against undisclosed vulnerabilities.
 - Next.js 16 is verified on the engineering branch only. Production remains on `main` until an explicit owner-approved merge and deployment.
+
+## 11. Production rate-limit configuration
+
+The API rate limiter uses the Upstash Redis REST API. Configure these server-only Vercel environment variables for **Production and Preview** before deploying this branch:
+
+- `UPSTASH_REDIS_REST_URL`: HTTPS REST endpoint for the Upstash Redis database.
+- `UPSTASH_REDIS_REST_TOKEN`: read/write REST token for that database.
+
+Do not prefix either variable with `NEXT_PUBLIC_`, commit their values, or expose them in browser code. Local development without these values uses an in-memory fallback. Production and Preview fail closed with HTTP 503 when Redis is missing or unreachable; they do not silently fall back to per-instance counters. Re-deploy after adding or changing the variables.
+
+The current per-minute limits remain route-specific: text 40, document upload 15, roast 8, site scan 20, and page check 20 requests per client key. These are initial abuse-control limits, not customer-plan quotas.
