@@ -45,14 +45,20 @@ export async function POST(req: NextRequest) {
     if (!rateLimit(`docs:${clientIp(req)}`, 15)) {
       return jsonErr('Too many uploads. Try again in a minute.', 429);
     }
+    // Reject obviously oversized requests before multipart parsing. Content-Length
+    // is advisory (clients may omit it), so also check the Blob size below.
+    const contentLength = Number(req.headers.get('content-length') ?? 0);
+    if (contentLength > 8 * 1024 * 1024 + 64 * 1024) {
+      return jsonErr('Files over 8 MB are refused.', 413);
+    }
     const form = await req.formData();
     const file = form.get('file');
     if (!(file instanceof Blob)) return jsonErr('Attach a file.');
     const name = (file as File).name ?? 'upload';
-    const buf = Buffer.from(await file.arrayBuffer());
-    if (buf.length > 8 * 1024 * 1024) {
-      return jsonErr('Files over 8 MB are refused.');
+    if (file.size > 8 * 1024 * 1024) {
+      return jsonErr('Files over 8 MB are refused.', 413);
     }
+    const buf = Buffer.from(await file.arrayBuffer());
     let text = '';
     if (/\.pdf$/i.test(name) || file.type === 'application/pdf') {
       text = await extractPdf(buf);
