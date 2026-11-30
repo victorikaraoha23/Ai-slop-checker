@@ -5,7 +5,7 @@ import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
-import { rateLimit } from '../lib/api';
+import { rateLimit, readBoundedJsonResponse } from '../lib/api';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -48,6 +48,15 @@ async function main() {
     check('rate limiter allows first request', first.allowed && !first.unavailable);
     check('rate limiter blocks request over limit', !second.allowed && !second.unavailable);
   }
+  console.log('bounded-provider-response');
+  {
+    const parsed = await readBoundedJsonResponse(new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] })), 1024) as { choices: Array<{ message: { content: string } }> };
+    check('bounded JSON reader parses valid provider response', parsed.choices[0].message.content === 'ok');
+    let rejected = false;
+    try { await readBoundedJsonResponse(new Response('x'.repeat(2048)), 1024); } catch { rejected = true; }
+    check('bounded JSON reader rejects oversized provider response', rejected);
+  }
+
   // ---- /api/text ----
   console.log('api/text');
   {
