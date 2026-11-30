@@ -32,11 +32,35 @@ export function jsonErr(message: string, status = 400): NextResponse<ApiErr> {
   });
 }
 
-/** Parse a JSON body without throwing; returns `{}` on any failure. */
+/** Parse a bounded JSON body; oversized or malformed input becomes an empty object. */
 export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
+  const maxBytes = 256 * 1024;
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (contentLength > maxBytes || !req.body) return {};
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
-    const v = await req.json();
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return {};
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
   } catch {
     return {};
   }
@@ -69,12 +93,12 @@ export function isPrivateHost(hostname: string): boolean {
   return PRIVATE.test(h);
 }
 
-/** Best-effort client IP from proxy headers (for rate limiting). */
+/** Best-effort client IP. Prefer the platform-set single-IP header over a client-supplied XFF chain. */
 export function clientIp(req: NextRequest): string {
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
   const real = req.headers.get('x-real-ip');
   if (real) return real.trim();
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',').at(-1)?.trim() || 'local';
   return 'local';
 }
 
