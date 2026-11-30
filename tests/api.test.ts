@@ -65,6 +65,15 @@ async function main() {
     check('short text error envelope', ok);
   }
   {
+    const oversized = new NextRequest('http://localhost/api/text', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'x'.repeat(300_000) }),
+    });
+    const res = await text(oversized);
+    check('oversized JSON body is bounded and rejected', res.status === 400, `got ${res.status}`);
+  }
+  {
     const res = await text(jsonReq({}));
     check('missing text -> 400', res.status === 400, `got ${res.status}`);
   }
