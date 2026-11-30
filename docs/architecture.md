@@ -51,9 +51,9 @@ Keep domain analysis independent from HTTP request/response handling. Route hand
 
 ## 6. Known security work still required
 
-- The in-memory rate limiter remains per-instance and best-effort. Add a shared distributed limiter before public scale.
+- The application uses Upstash Redis for distributed fixed-window rate limiting. Preview and Production fail closed with HTTP 503 when Redis is unavailable.
 - The current dependency audit reports a **critical Next.js advisory** and a **high PostCSS advisory** for the locked dependency tree. The application still declares Next.js 14.x. Resolve these by upgrading to a patched supported Next.js release and regenerating the lockfile; do not treat the current branch as security-cleared for broad public production use until that is done.
-- Linting is not yet configured reliably in the current dependency manifest. Add ESLint and a compatible Next.js/TypeScript configuration together with a regenerated lockfile.
+- OpenRouter responses are streamed with a 64 KB response-body ceiling and a per-request timeout.
 - Add authenticated quotas, request IDs, structured logging, abuse monitoring, and a full deployment/WAF review before commercial launch.
 - Security headers are defense-in-depth, not a substitute for route-level controls.
 
@@ -112,7 +112,7 @@ The API rate limiter uses the Upstash Redis REST API. Configure these server-onl
 
 Do not prefix either variable with `NEXT_PUBLIC_`, commit their values, or expose them in browser code. Local development without these values uses an in-memory fallback. Production and Preview fail closed with HTTP 503 when Redis is missing or unreachable; they do not silently fall back to per-instance counters. Re-deploy after adding or changing the variables.
 
-The current per-minute limits remain route-specific: text 40, document upload 15, roast 8, site scan 20, and page check 20 requests per client key. These are initial abuse-control limits, not customer-plan quotas.
+The current per-minute limits remain route-specific: text 40, document upload 15, roast 8, site scan 20, and page check 20 requests per client key. These are initial abuse-control limits, not customer-plan quotas. Outbound AI-provider responses are capped at 64 KB before JSON parsing.
 
 ## 12. Static analysis
 
