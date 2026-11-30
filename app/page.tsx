@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import { TextLab } from '@/components/TextLab';
 import { DocLab } from '@/components/DocLab';
 import { SiteLab, SiteReport } from '@/components/SiteLab';
@@ -49,13 +50,6 @@ export default function HomePage() {
   function clear() {
     setResult(null); setSiteReport(null); setCritic(null);
     setLog([]); setError(''); setShowOrig(false);
-  }
-  async function getCritic(ui: UiResult) {
-    try {
-      const r = await fetch('/api/roast', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ findings: ui.findings, host: ui.host, score: ui.score }) });
-      const d = await r.json();
-      if (d?.ok && d.data?.opinion) setCritic(d.data.opinion);
-    } catch { /* optional */ }
   }
   async function checkSite(url: string) {
     if (!url) { setError('Paste a URL first.'); return; }
@@ -235,7 +229,7 @@ export default function HomePage() {
               </div>
               <div className="screen">
                 <canvas ref={canvasRef} style={{ opacity: showOrig && preview ? 0 : 1 }} />
-                {preview ? <img src={preview} alt="" style={{ opacity: showOrig ? 1 : 0 }} /> : null}
+                {preview ? <Image src={preview} alt="" fill unoptimized sizes="(max-width: 900px) 100vw, 50vw" style={{ opacity: showOrig ? 1 : 0 }} /> : null}
               </div>
               <figcaption className="cap">
                 <p>{CAP}</p>
