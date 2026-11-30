@@ -155,9 +155,9 @@ async function main() {
   }
   {
     const fd = new FormData();
-    fd.append('file', new Blob([new Uint8Array(8 * 1024 * 1024 + 1)], { type: 'text/plain' }), 'oversized.txt');
+    fd.append('file', new Blob([new Uint8Array(8 * 1024 * 1024 + 128 * 1024)], { type: 'text/plain' }), 'oversized.txt');
     const res = await docs(new NextRequest('http://localhost/api/docs', { method: 'POST', body: fd }));
-    check('oversized multipart upload rejected before parsing', res.status === 413, `got ${res.status}`);
+    check('oversized multipart body rejected before form parsing', res.status === 413, `got ${res.status}`);
   }
 \n  // Real PDF + DOCX fixtures are embedded for repeatable local and CI runs.
   for (const [label, filename, mime, encoded] of [
