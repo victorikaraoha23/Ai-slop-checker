@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
 import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson } from '@/lib/api';
@@ -6,27 +7,15 @@ import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson 
 export const maxDuration = 30;
 
 async function fetchHtml(url: string): Promise<{ html: string; text: string; title: string | null }> {
-  const target = 'https://r.jina.ai/' + url;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 18000);
-  try {
-    const res = await fetch(target, {
-      signal: ctrl.signal,
-      headers: { 'X-Return-Format': 'html', 'User-Agent': 'slopcheck/1.0' },
-    });
-    if (!res.ok) throw new Error(`Reader returned ${res.status}. The site may block bots.`);
-    const html = await res.text();
-    const title = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim() ?? null;
-    const text = html
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .slice(0, 60000);
-    return { html: html.slice(0, 600000), text, title };
-  } finally {
-    clearTimeout(t);
-  }
+  const { html } = await safeFetchPage(url);
+  const title = html.match(/<title[^>]*>([^<]{1,120})<\\/title>/i)?.[1]?.trim() ?? null;
+  const text = html
+    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .slice(0, 60000);
+  return { html: html.slice(0, 600000), text, title };
 }
 
 function screenshotFor(url: string): string {
