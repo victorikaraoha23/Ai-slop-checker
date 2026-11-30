@@ -66,10 +66,18 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
     if (isBlockedIpAddress(host)) throw new Error('Private or reserved network addresses are blocked.');
     return { address: host, family: literalFamily };
   }
-  const answers = await Promise.race([
-    lookup(host, { all: true, verbatim: true }),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('DNS lookup timed out.')), 5000)),
-  ]);
+  let dnsTimer: ReturnType<typeof setTimeout> | undefined;
+  let answers: Awaited<ReturnType<typeof lookup>>;
+  try {
+    answers = await Promise.race([
+      lookup(host, { all: true, verbatim: true }),
+      new Promise<never>((_, reject) => {
+        dnsTimer = setTimeout(() => reject(new Error('DNS lookup timed out.')), 5000);
+      }),
+    ]);
+  } finally {
+    if (dnsTimer) clearTimeout(dnsTimer);
+  }
   if (!answers.length || answers.some((answer) => isBlockedIpAddress(answer.address))) {
     throw new Error('The hostname resolves to a private or reserved network address.');
   }
