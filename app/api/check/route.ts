@@ -8,12 +8,12 @@ export const maxDuration = 30;
 
 async function fetchHtml(url: string): Promise<{ html: string; text: string; title: string | null }> {
   const { html } = await safeFetchPage(url);
-  const title = html.match(/<title[^>]*>([^<]{1,120})<\\/title>/i)?.[1]?.trim() ?? null;
+  const title = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim() ?? null;
   const text = html
-    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .slice(0, 60000);
   return { html: html.slice(0, 600000), text, title };
 }
