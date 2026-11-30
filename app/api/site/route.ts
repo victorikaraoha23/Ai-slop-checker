@@ -44,7 +44,6 @@ async function generateAiAnalysis(host: string, score: number, findings: ReturnT
     const output = data?.choices?.[0]?.message?.content;
     return typeof output === 'string' && output.trim() ? output.trim().slice(0, 1800) : null;
   } catch { return null; }
-  finally { clearTimeout(timeout); }
 }
 
 export async function POST(req: NextRequest) {
