@@ -70,7 +70,7 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
   let answers: Array<{ address: string; family: number }>;
   try {
     answers = await Promise.race([
-      lookup(host, { all: true, verbatim: true }),
+      lookup(host, { all: true, verbatim: true }) as unknown as Promise<Array<{ address: string; family: number }>>,
       new Promise<never>((_, reject) => {
         dnsTimer = setTimeout(() => reject(new Error('DNS lookup timed out.')), 5000);
       }),
