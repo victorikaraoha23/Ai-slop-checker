@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml } from '@/lib/analyze';
 import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
@@ -7,29 +8,6 @@ import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString 
 
 export const maxDuration = 30;
 
-async function fetchPage(url: string): Promise<{ html: string; headers: Record<string, string> }> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)' },
-      redirect: 'follow',
-    });
-    // Re-validate the final host after redirects (SSRF via open redirect).
-    const finalHost = new URL(res.url || url).hostname;
-    if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|169\.254\.)/i.test(finalHost)) {
-      throw new Error('Redirect led to a private address — blocked.');
-    }
-    if (!res.ok) throw new Error(`Fetch returned ${res.status}. The site may block bots.`);
-    const html = (await res.text()).slice(0, 600_000);
-    const headers: Record<string, string> = {};
-    res.headers.forEach((v, k) => { headers[k] = v; });
-    return { html, headers };
-  } finally {
-    clearTimeout(t);
-  }
-}
 
 function mainContent(html: string): string {
   return html
@@ -80,7 +58,7 @@ export async function POST(req: NextRequest) {
     const host = new URL(url).hostname.replace(/^www\./, '');
     const includeText = body.include_text !== false;
 
-    const { html, headers } = await fetchPage(url);
+    const { html, headers, url: finalUrl } = await safeFetchPage(url);
     const builders = detectBuilders(html, headers);
     const { findings, goodMarks } = analyzeHtml(html);
     const points = findings.reduce((s, f) => s + f.points, 0);
@@ -96,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     return jsonOk({
       host,
-      url,
+      url: finalUrl,
       site: { builders, verdict: siteVerdict(builders) },
       design: { score: designScore, findings, goodMarks },
       text: textAnalysis,
