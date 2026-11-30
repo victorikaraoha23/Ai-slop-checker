@@ -34,7 +34,7 @@ Keep domain analysis independent from HTTP request/response handling. Route hand
 - Validate and bound all user-controlled input before expensive processing.
 - Return user-safe error messages; never expose stack traces, secrets, or provider payloads.
 - Apply explicit timeouts to outbound network and AI-provider requests.
-- Do not treat the current in-memory rate limiter as a distributed or production-grade control. Replace it with shared storage before public scale.
+- Use the Upstash Redis distributed rate limiter; Production and Preview fail closed if Redis is unavailable.
 - Add request IDs and structured server-side logging before introducing asynchronous scan jobs.
 
 ## 5. Security controls currently implemented
@@ -52,7 +52,7 @@ Keep domain analysis independent from HTTP request/response handling. Route hand
 ## 6. Known security work still required
 
 - The application uses Upstash Redis for distributed fixed-window rate limiting. Preview and Production fail closed with HTTP 503 when Redis is unavailable.
-- The current dependency audit reports a **critical Next.js advisory** and a **high PostCSS advisory** for the locked dependency tree. The application still declares Next.js 14.x. Resolve these by upgrading to a patched supported Next.js release and regenerating the lockfile; do not treat the current branch as security-cleared for broad public production use until that is done.
+- Commercial launch still requires authenticated customer quotas, request IDs, structured logging, abuse monitoring, and a full deployment/WAF review.
 - OpenRouter responses are streamed with a 64 KB response-body ceiling and a per-request timeout.
 - Add authenticated quotas, request IDs, structured logging, abuse monitoring, and a full deployment/WAF review before commercial launch.
 - Security headers are defense-in-depth, not a substitute for route-level controls.
@@ -69,7 +69,7 @@ Before a change is merged to `main`, require:
 
 The GitHub Actions workflow is intended to automate these checks. Do not treat a workflow configuration or a Vercel deployment status as proof that all tests passed; inspect the actual run and job results.
 
-Linting is not yet configured reliably in the current dependency manifest. Add ESLint and a compatible Next.js/TypeScript configuration together with a regenerated lockfile before making lint a required check.
+CI also runs ESLint and a high/critical dependency audit. Inspect the latest run rather than relying on a previous successful run.
 
 ## 8. Change management
 
