@@ -92,3 +92,13 @@ The target platform is a modular monolith with asynchronous scan execution:
 7. Shared rate limiting, object storage, monitoring, and transactional notifications.
 
 Adopt infrastructure only when a concrete implemented feature requires it. Do not add database, queue, browser, billing, or storage dependencies merely to make the architecture diagram look complete.
+
+## 10. Framework security migration (2026-11-30)
+
+- Upgraded Next.js from the unsupported 14.x line to the stable 16.4.6 release.
+- Upgraded React and React DOM to 19.3.1 and aligned the React type packages.
+- Migrated Node-only package configuration to Next.js 16 `serverExternalPackages`.
+- Regenerated `package-lock.json` from the package manifest in CI; installs remain reproducible with `npm ci`.
+- The dependency upgrade workflow passed `npm audit --audit-level=high`, TypeScript validation, unit/API tests, the production build, and Playwright browser tests.
+- This audit result means no high- or critical-severity advisories were reported for the regenerated dependency tree at the time of the run; it is not a guarantee against undisclosed vulnerabilities.
+- Next.js 16 is verified on the engineering branch only. Production remains on `main` until an explicit owner-approved merge and deployment.
