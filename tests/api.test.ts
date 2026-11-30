@@ -5,6 +5,7 @@ import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
+import { rateLimit } from '../lib/api';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -38,6 +39,15 @@ async function shapeIsStandard(res: Response): Promise<{ ok: boolean; body: Reco
 }
 
 async function main() {
+  // ---- distributed/local rate-limit contract ----
+  console.log('rate-limit');
+  {
+    const key = `api-test-rate-limit:${process.pid}`;
+    const first = await rateLimit(key, 1, 60_000);
+    const second = await rateLimit(key, 1, 60_000);
+    check('rate limiter allows first request', first.allowed && !first.unavailable);
+    check('rate limiter blocks request over limit', !second.allowed && !second.unavailable);
+  }
   // ---- /api/text ----
   console.log('api/text');
   {
