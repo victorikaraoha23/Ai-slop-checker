@@ -61,9 +61,9 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`check:${clientIp(req)}`, 20)) {
-      return jsonErr('Too many checks right now. Try again in a minute.', 429);
-    }
+    const rate = await rateLimit(`check:${clientIp(req)}`, 20);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many checks right now. Try again in a minute.', 429);
     const body = await readJson(req);
     const url = normalizeUrl(asString(body.url, 2048));
     const host = new URL(url).hostname.replace(/^www\./, '');
