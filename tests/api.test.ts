@@ -4,7 +4,7 @@ import { POST as site } from '../app/api/site/route';
 import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
-import { safeFetchPage } from '../lib/safe-fetch';
+import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -110,6 +110,16 @@ async function main() {
     try { await safeFetchPage(target); } catch { rejected = true; }
     check(`blocks unsafe destination ${target}`, rejected);
   }
+
+  check('blocks IPv4 loopback', isBlockedIpAddress('127.0.0.1'));
+  check('blocks IPv4 private range', isBlockedIpAddress('10.20.30.40'));
+  check('blocks IPv4 link-local metadata range', isBlockedIpAddress('169.254.169.254'));
+  check('blocks IPv4 deprecated transition range', isBlockedIpAddress('192.88.99.1'));
+  check('blocks IPv4-mapped IPv6 loopback', isBlockedIpAddress('::ffff:127.0.0.1'));
+  check('blocks IPv6 6to4 transition range', isBlockedIpAddress('2002::1'));
+  check('blocks IPv6 unique-local range', isBlockedIpAddress('fd00::1'));
+  check('allows public IPv4 address', !isBlockedIpAddress('8.8.8.8'));
+  check('allows public IPv6 address', !isBlockedIpAddress('2606:4700:4700::1111'));
 
   // ---- /api/check ----
   console.log('api/check');
