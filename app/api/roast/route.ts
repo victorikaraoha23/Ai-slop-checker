@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getOpenRouterConfig } from '@/lib/env';
-import { asString, clientIp, jsonErr, jsonOk, rateLimit, readJson } from '@/lib/api';
+import { asString, clientIp, jsonErr, jsonOk, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       }),
     });
     if (!res.ok) return jsonOk({ opinion: null, disabled: false });
-    const data = await res.json();
+    const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
     const opinion: string | null = data?.choices?.[0]?.message?.content?.trim() ?? null;
     return jsonOk({ opinion, disabled: false });
   } catch {
