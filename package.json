@@ -31,10 +31,10 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^5.4.0",
-    "eslint": "10.16.0",
+    "eslint": "9.39.5",
     "eslint-config-next": "16.4.6"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.0.0 <23.0.0"
   }
 }
