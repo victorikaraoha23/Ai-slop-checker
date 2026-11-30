@@ -12,6 +12,7 @@ function blockedIpv4(ip: string): boolean {
   if (n.length !== 4 || n.some((v) => !Number.isInteger(v) || v < 0 || v > 255)) return true;
   const [a, b, c] = n;
   return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
@@ -42,7 +43,7 @@ function ipv6Words(ip: string): number[] | null {
   return parts.map((p) => parseInt(p, 16));
 }
 
-function blockedIp(ip: string): boolean {
+export function isBlockedIpAddress(ip: string): boolean {
   const family = isIP(ip);
   if (family === 4) return blockedIpv4(ip);
   if (family !== 6) return true;
@@ -53,18 +54,23 @@ function blockedIp(ip: string): boolean {
   }
   // Only globally-routable unicast IPv6 (2000::/3) is accepted.
   return (w[0] & 0xe000) !== 0x2000 ||
-    (w[0] === 0x2001 && w[1] === 0x0db8);
+    (w[0] === 0x2001 && (w[1] <= 0x01ff || w[1] === 0x0db8)) ||
+    w[0] === 0x2002 ||
+    (w[0] === 0x3fff && (w[1] & 0xf000) === 0);
 }
 
 async function resolvePublicAddress(hostname: string): Promise<{ address: string; family: number }> {
   const host = hostname.replace(/^\[|\]$/g, '');
   const literalFamily = isIP(host);
   if (literalFamily) {
-    if (blockedIp(host)) throw new Error('Private or reserved network addresses are blocked.');
+    if (isBlockedIpAddress(host)) throw new Error('Private or reserved network addresses are blocked.');
     return { address: host, family: literalFamily };
   }
-  const answers = await lookup(host, { all: true, verbatim: true });
-  if (!answers.length || answers.some((answer) => blockedIp(answer.address))) {
+  const answers = await Promise.race([
+    lookup(host, { all: true, verbatim: true }),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('DNS lookup timed out.')), 5000)),
+  ]);
+  if (!answers.length || answers.some((answer) => isBlockedIpAddress(answer.address))) {
     throw new Error('The hostname resolves to a private or reserved network address.');
   }
   return { address: answers[0].address, family: answers[0].family };
