@@ -67,6 +67,30 @@ export async function readJson(req: NextRequest): Promise<Record<string, unknown
   }
 }
 
+/** Read a provider JSON response with a strict byte ceiling. */
+export async function readBoundedJsonResponse(response: Response, maxBytes = 64 * 1024): Promise<unknown> {
+  const declared = Number(response.headers.get('content-length') ?? 0);
+  if (declared > maxBytes) throw new Error('AI provider response exceeded the size limit.');
+  if (!response.body) throw new Error('AI provider returned an empty response.');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new Error('AI provider response exceeded the size limit.');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
 export function asString(v: unknown, max = 4096): string {
   return typeof v === 'string' ? v.slice(0, max) : '';
 }
