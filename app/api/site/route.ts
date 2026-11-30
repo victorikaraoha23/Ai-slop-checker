@@ -5,7 +5,7 @@ import { analyzeHtml } from '@/lib/analyze';
 import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
 import { recommendations } from '@/lib/recommend';
-import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString } from '@/lib/api';
+import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
@@ -40,7 +40,7 @@ async function generateAiAnalysis(host: string, score: number, findings: ReturnT
       }),
     });
     if (!res.ok) return null;
-    const data = await res.json();
+    const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
     const output = data?.choices?.[0]?.message?.content;
     return typeof output === 'string' && output.trim() ? output.trim().slice(0, 1800) : null;
   } catch { return null; }
