@@ -423,7 +423,8 @@ function detectImagery(sig: HtmlSignals, findings: Finding[]) {
 
 function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[]) {
   const { html, lower } = sig;
-  if (!/<meta[^>]*name="description"/i.test(html)) {
+  const hasMetaDescription = /<meta\b[^>]*\bname\s*=\s*(?:"description"|'description'|description(?:\s|\/>|>))/i.test(html);
+  if (!hasMetaDescription) {
     push(findings, {
       id: 'seo-desc',
       category: 'layout',
@@ -434,7 +435,8 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
       evidence: [{ label: 'no meta[name=description]' }],
     });
   }
-  const h1Count = countMatches(lower, /<h1/g);
+  // Match an actual H1 start tag, including attributes, but not <h1-widget>.
+  const h1Count = countMatches(lower, /<h1(?:\s|>)/g);
   if (h1Count === 0) {
     push(findings, {
       id: 'seo-h1',
