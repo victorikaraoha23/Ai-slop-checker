@@ -3,7 +3,7 @@ import { getOpenRouterConfig } from '@/lib/env';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
-import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson } from '@/lib/api';
+import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
@@ -51,7 +51,7 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
       }),
     });
     if (!response.ok) return null;
-    const data = await response.json();
+    const data = await readBoundedJsonResponse(response) as { choices?: Array<{ message?: { content?: unknown } }> };
     const text = data?.choices?.[0]?.message?.content;
     return typeof text === 'string' && text.trim() ? text.trim().slice(0, 1800) : null;
   } catch {
