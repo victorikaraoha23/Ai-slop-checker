@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { getOpenRouterConfig } from '@/lib/env';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
@@ -23,24 +24,21 @@ function screenshotFor(url: string): string {
 }
 
 async function generateAiAnalysis(host: string, title: string | null, score: number, findings: ReturnType<typeof analyzeHtml>['findings']): Promise<string | null> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 9000);
+  const config = getOpenRouterConfig();
+  if (!config) return null;
   try {
     const evidence = findings.slice(0, 10).map((f) => `${f.title}: ${f.note}`).join('\\n');
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(12_000),
       headers: {
-        Authorization: `Bearer ${key}`,
+        Authorization: `Bearer ${config.apiKey}`,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'https://ai-slop-checker.vercel.app',
         'X-Title': 'slopcheck',
       },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+        model: config.model,
         messages: [
           {
             role: 'system',
@@ -58,8 +56,6 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
     return typeof text === 'string' && text.trim() ? text.trim().slice(0, 1800) : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
