@@ -159,7 +159,8 @@ async function main() {
     const res = await docs(new NextRequest('http://localhost/api/docs', { method: 'POST', body: fd }));
     check('oversized multipart body rejected before form parsing', res.status === 413, `got ${res.status}`);
   }
-\n  // Real PDF + DOCX fixtures are embedded for repeatable local and CI runs.
+
+  // Real PDF + DOCX fixtures are embedded for repeatable local and CI runs.
   for (const [label, filename, mime, encoded] of [
     ['pdf', 'sample.pdf', 'application/pdf', DOCUMENT_FIXTURES.pdf],
     ['docx', 'sample.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', DOCUMENT_FIXTURES.docx],
