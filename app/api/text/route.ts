@@ -7,9 +7,9 @@ const MAX_TEXT = 100_000;
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`text:${clientIp(req)}`, 40)) {
-      return jsonErr('Too many requests. Slow down for a minute.', 429);
-    }
+    const rate = await rateLimit(`text:${clientIp(req)}`, 40);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many requests. Slow down for a minute.', 429);
     const body = await readJson(req);
 
     // Batch snippet mode (extension API).
