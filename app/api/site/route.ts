@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { getOpenRouterConfig } from '@/lib/env';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml } from '@/lib/analyze';
 import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
@@ -22,18 +23,16 @@ function mainContent(html: string): string {
 }
 
 async function generateAiAnalysis(host: string, score: number, findings: ReturnType<typeof analyzeHtml>['findings'], text: ReturnType<typeof analyzeText> | null): Promise<string | null> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 9000);
+  const config = getOpenRouterConfig();
+  if (!config) return null;
   try {
     const evidence = findings.slice(0, 8).map((f) => `${f.title}: ${f.note}`).join('\\n');
     const copy = text ? `Copy classifier: ${text.verdict}, ${text.score}/100 (${text.confidence} confidence).` : 'No meaningful copy sample.';
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST', signal: controller.signal,
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://ai-slop-checker.vercel.app', 'X-Title': 'slopcheck' },
+      method: 'POST', signal: AbortSignal.timeout(12_000),
+      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://ai-slop-checker.vercel.app', 'X-Title': 'slopcheck' },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+        model: config.model,
         messages: [
           { role: 'system', content: 'You are an expert web design auditor. Write 3 short plain-text paragraphs: your evidence-based conclusion, the strongest signals, and one practical next step. Treat heuristic scores as clues, not proof. Do not use markdown headings.' },
           { role: 'user', content: `Site: ${host}\nDesign score: ${score}/100\n${copy}\nEvidence:\n${evidence || 'No suspicious design signals.'}` },
