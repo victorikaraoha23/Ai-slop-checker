@@ -88,7 +88,7 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname + url.search,
       method: 'GET',
-      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)', Accept: 'text/html,application/xhtml+xml' },
+      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
       lookup: lookupPinned,
       ...(url.protocol === 'https:' ? { servername: url.hostname.replace(/^\[|\]$/g, '') } : {}),
     }, (res) => {
@@ -119,7 +119,7 @@ export async function safeFetchPage(input: string): Promise<{ url: string; html:
     if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password) {
       throw new Error('Only public http(s) website URLs are supported.');
     }
-    if (current.port && !['80', '443'].includes(current.port)) {
+    if (current.port && current.port !== (current.protocol === 'https:' ? '443' : '80')) {
       throw new Error('Non-standard website ports are blocked.');
     }
     const pinned = await resolvePublicAddress(current.hostname);
