@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { POST as checkRoute } from '../app/api/check/route';
 import { POST as site } from '../app/api/site/route';
@@ -7,6 +6,13 @@ import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
+
+// Small, deterministic document fixtures are embedded so CI does not depend
+// on files being manually created under /tmp on a developer machine.
+const DOCUMENT_FIXTURES = {
+  pdf: 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMzY0ID4+CnN0cmVhbQpCVCAvRjEgMTAgVGYgNTAgNzUwIFRkIChUaGlzIGRvY3VtZW50IGNvbnRhaW5zIGEgcmVwcmVzZW50YXRpdmUgc2FtcGxlIHBhcmFncmFwaCBmb3IgdGVzdGluZyB0aGUgZG9jdW1lbnQgZXh0cmFjdGlvbiBwaXBlbGluZS4pIFRqIDAgLTE0IFRkIChJdCB2ZXJpZmllcyB0aGF0IHVwbG9hZGVkIGNvbnRlbnQgaXMgZXh0cmFjdGVkIGNvbnNpc3RlbnRseSBhbmQgcGFzc2VkIHRocm91Z2ggdGhlIGVpZ2h0IGFuYWx5c2lzIGVuZ2luZXMuKSBUaiAwIC0xNCBUZCAoVGhlIHB1cnBvc2UgaXMgdG8gZW5zdXJlIHJlcGVhdGFibGUgYXV0b21hdGVkIGNoZWNrcyBpbiB0aGUgY29udGludW91cyBpbnRlZ3JhdGlvbiBlbnZpcm9ubWVudC4pIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo3MjYKJSVFT0Y=',
+  docx: 'UEsDBBQAAAAIAJqOfl3MVIwQ4AAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2Qy07DMBBFf8XyFsUTukAIJekCyhJYlA+w7Eli4Zc8bil/z6QtXaDC0r6PM7rd+hC82GMhl2Ivb1UrBUaTrItTL9+3z829XA/d9isjCbZG6uVca34AIDNj0KRSxsjKmErQlZ9lgqzNh54QVm17BybFirE2demQQ/eEo975KjYH/j5hC3qS4vFkXFi91Dl7Z3RlHfbR/qI0Z4Li5NFDs8t0wwYJVwmL8jfgnHvlHYqzKN50qS86sAs+U7Fgk9kFTqr/a67cmcbRGbzkl7ZckkEiHjh4dVGCdvHnfjjOPXwDUEsDBBQAAAAIAJqOfl02V97cogAAABgBAAALAAAAX3JlbHMvLnJlbHONzzsOwjAMBuCrRN6pCwNCqGkXhNQVlQNEiZtGNA8l4XV7MjBQxMBo+/dnuekedmY3isl4x2Fd1cDISa+M0xzOw3G1g65tTjSLXBJpMiGxsuIShynnsEdMciIrUuUDuTIZfbQilzJqDEJehCbc1PUW46cBS5P1ikPs1RrY8Az0j+3H0Ug6eHm15PKPE1+JIouoKXO4+6hQvdtVYQHbBhcvti9QSwMEFAAAAAgAmo5+XUjOYqtBAQAABQIAABEAAAB3b3JkL2RvY3VtZW50LnhtbEVRMW7DMAz8CuG9dtqhKIIk3Qp065A+gJEZS6gtCiSdxL8v5RTNQkFH8Y532r3fphEuJJo475vndtMA5cB9ysO++T5+PL01oIa5x5Ez7ZuFtHk/7K7bnsM8UTZwgqzb676JZmXbdRoiTagtF8reO7NMaH6Vobuy9EU4kKrzT2P3stm8dhOm3FTKE/dLPUstUosdjjEp/GsFzuavFRCEipA6iJYuBIpTGQkKCg6CJYLrgpGaC4FFenDQzQSDuV8oqdCYMrXwaTWEdE6k/hoN5jIy9tSvknXM1/ibvIOatOLjAh6O66o6blF4HuIqSGmI5k0cF63DeXAlbeHovTJLYaVKauwtnYWqI0LDk9vA2dhTq0qRwo9CyitnXSblmeeKGLnT1QflSxLO1V6762pstcpa1zCVgn1JtwL3lLvHDx5+AVBLAQIUAxQAAAAIAJqOfl3MVIwQ4AAAAJwBAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAgAmo5+XTZX3tyiAAAAGAEAAAsAAAAAAAAAAAAAAIABEQEAAF9yZWxzLy5yZWxzUEsBAhQDFAAAAAgAmo5+XUjOYqtBAQAABQIAABEAAAAAAAAAAAAAAIAB3AEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAAEwDAAAAAA==',
+};
 
 function jsonReq(obj: unknown): NextRequest {
   return new NextRequest('http://localhost/api/x', {
@@ -111,14 +117,13 @@ async function main() {
     const res = await docs(new NextRequest('http://localhost/api/docs', { method: 'POST', body: new FormData() }));
     check('no file -> 400', res.status === 400, `got ${res.status}`);
   }
-  // Real PDF + DOCX fixtures (serverless-safe extraction path).
-  for (const [label, path, mime] of [
-    ['pdf', '/tmp/sample.pdf', 'application/pdf'],
-    ['docx', '/tmp/sample.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  // Real PDF + DOCX fixtures are embedded for repeatable local and CI runs.
+  for (const [label, filename, mime, encoded] of [
+    ['pdf', 'sample.pdf', 'application/pdf', DOCUMENT_FIXTURES.pdf],
+    ['docx', 'sample.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', DOCUMENT_FIXTURES.docx],
   ] as const) {
-    if (!existsSync(path)) { check(`${label} fixture present`, false, 'missing /tmp fixture'); continue; }
     const fd = new FormData();
-    fd.append('file', new Blob([readFileSync(path)], { type: mime }), path.split('/').pop());
+    fd.append('file', new Blob([Buffer.from(encoded, 'base64')], { type: mime }), filename);
     const res = await docs(new NextRequest('http://localhost/api/docs', { method: 'POST', body: fd }));
     const { ok, body } = await shapeIsStandard(res);
     const data = body.data as { score: number; wordCount: number; engines: unknown[] };
