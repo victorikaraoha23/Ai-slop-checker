@@ -87,8 +87,19 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
 function requestOnce(url: URL, pinned: { address: string; family: number }): Promise<{ status: number; headers: import('node:http').IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const lookupPinned = ((_hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
-      callback(null, pinned.address, pinned.family);
+    // Node may ask custom DNS lookup functions for either one address or
+    // all addresses (options.all=true, used by its connection selection logic).
+    // Return the matching callback shape or Node receives an undefined address.
+    const lookupPinned = ((_hostname: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
+      if (!pinned.address || ![4, 6].includes(pinned.family) || isIP(pinned.address) !== pinned.family) {
+        callback(new Error('The validated DNS address is unavailable.'));
+        return;
+      }
+      if (options?.all) {
+        callback(null, [{ address: pinned.address, family: pinned.family }]);
+      } else {
+        callback(null, pinned.address, pinned.family);
+      }
     }) as never;
     const req = transport({
       protocol: url.protocol,
