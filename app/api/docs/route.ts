@@ -80,7 +80,8 @@ export async function POST(req: NextRequest) {
     }
     const boundedBody = await readBoundedBody(req, MAX_MULTIPART_BYTES);
     if (!boundedBody) return jsonErr('Files over 8 MB are refused.', 413);
-    const formRequest = new Request(req.url, { method: 'POST', headers: req.headers, body: boundedBody });
+    const bodyBuffer = boundedBody.buffer.slice(boundedBody.byteOffset, boundedBody.byteOffset + boundedBody.byteLength) as ArrayBuffer;
+    const formRequest = new Request(req.url, { method: 'POST', headers: req.headers, body: bodyBuffer });
     const form = await formRequest.formData();
     const file = form.get('file');
     if (!(file instanceof Blob)) return jsonErr('Attach a file.');
