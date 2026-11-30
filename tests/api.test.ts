@@ -6,6 +6,7 @@ import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
 import { rateLimit, readBoundedJsonResponse } from '../lib/api';
+import { analyzeHtml } from '../lib/analyze';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -39,6 +40,18 @@ async function shapeIsStandard(res: Response): Promise<{ ok: boolean; body: Reco
 }
 
 async function main() {
+  // ---- deterministic HTML SEO regression tests ----
+  console.log('html-seo-regressions');
+  {
+    const example = analyzeHtml('<!doctype html><html><head><title>Example Domain</title></head><body><h1>Example Domain</h1><p>For use in illustrative examples.</p></body></html>');
+    check('Example Domain H1 is detected', !example.findings.some((f) => f.id === 'seo-h1') && example.goodMarks.some((m) => m.title === 'Clean heading spine'));
+    const attributed = analyzeHtml('<html><body><h1 class="hero-title" id="main">A clear heading</h1></body></html>');
+    check('H1 with attributes is detected', !attributed.findings.some((f) => f.id === 'seo-h1'));
+    const customElement = analyzeHtml('<html><body><h1-widget>Not a heading</h1-widget></body></html>');
+    check('custom h1-prefixed element is not counted as H1', customElement.findings.some((f) => f.id === 'seo-h1'));
+    const singleQuotedMeta = analyzeHtml('<html><head><meta content="A useful summary" name=\'description\'></head><body><h1>Heading</h1></body></html>');
+    check('single-quoted meta description is recognized', !singleQuotedMeta.findings.some((f) => f.id === 'seo-desc'));
+  }
   // ---- distributed/local rate-limit contract ----
   console.log('rate-limit');
   {
