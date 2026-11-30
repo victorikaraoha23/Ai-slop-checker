@@ -4,6 +4,33 @@ import { clientIp, jsonErr, jsonOk, rateLimit } from '@/lib/api';
 
 export const maxDuration = 30;
 
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
+
+async function readBoundedBody(req: NextRequest, limit: number): Promise<Uint8Array | null> {
+  if (!req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 /**
  * Extract text from a PDF using the pure-JS legacy build of pdf.js.
  * This is the Mozilla-recommended serverless path: no Web Worker and no
@@ -48,14 +75,17 @@ export async function POST(req: NextRequest) {
     // Reject obviously oversized requests before multipart parsing. Content-Length
     // is advisory (clients may omit it), so also check the Blob size below.
     const contentLength = Number(req.headers.get('content-length') ?? 0);
-    if (contentLength > 8 * 1024 * 1024 + 64 * 1024) {
+    if (contentLength > MAX_MULTIPART_BYTES) {
       return jsonErr('Files over 8 MB are refused.', 413);
     }
-    const form = await req.formData();
+    const boundedBody = await readBoundedBody(req, MAX_MULTIPART_BYTES);
+    if (!boundedBody) return jsonErr('Files over 8 MB are refused.', 413);
+    const formRequest = new Request(req.url, { method: 'POST', headers: req.headers, body: boundedBody });
+    const form = await formRequest.formData();
     const file = form.get('file');
     if (!(file instanceof Blob)) return jsonErr('Attach a file.');
     const name = (file as File).name ?? 'upload';
-    if (file.size > 8 * 1024 * 1024) {
+    if (file.size > MAX_UPLOAD_BYTES) {
       return jsonErr('Files over 8 MB are refused.', 413);
     }
     const buf = Buffer.from(await file.arrayBuffer());
