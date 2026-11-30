@@ -37,16 +37,27 @@ Keep domain analysis independent from HTTP request/response handling. Route hand
 - Do not treat the current in-memory rate limiter as a distributed or production-grade control. Replace it with shared storage before public scale.
 - Add request IDs and structured server-side logging before introducing asynchronous scan jobs.
 
-## 5. Security requirements
+## 5. Security controls currently implemented
 
-- Treat every user-supplied URL as hostile.
-- Hostname string checks alone are not sufficient SSRF protection. Future URL fetching must validate DNS answers and actual connection destinations, revalidate every redirect, defend against DNS rebinding, restrict protocols and ports, and enforce response/time limits.
-- Keep AI provider credentials server-side only.
-- Bound upload sizes before reading complete request bodies into memory.
-- Avoid logging secrets, full uploaded documents, or unnecessary personal data.
+- Both website URL analysis routes use the shared `lib/safe-fetch.ts` fetcher.
+- Hostnames are resolved before connecting; private, reserved, link-local, loopback and unsupported transition ranges are rejected.
+- The selected validated IP is pinned to the outbound socket, and every redirect is independently revalidated.
+- Only HTTP/HTTPS on their standard ports is accepted. Redirect count, response bytes, DNS lookup time and request duration are bounded.
+- JSON request bodies are streamed with a 256 KB cap.
+- Document uploads are streamed with an 8 MB file plus bounded multipart-overhead cap before multipart parsing; the extracted file size is checked again.
+- OpenRouter configuration is read through a server-only helper; AI calls have explicit timeouts.
+- Production CSP no longer permits `unsafe-eval`, and the unused wildcard Next Image remote-host rule has been removed.
+- CI reports npm dependency advisories on every run.
+
+## 6. Known security work still required
+
+- The in-memory rate limiter remains per-instance and best-effort. Add a shared distributed limiter before public scale.
+- The current dependency audit reports a **critical Next.js advisory** and a **high PostCSS advisory** for the locked dependency tree. The application still declares Next.js 14.x. Resolve these by upgrading to a patched supported Next.js release and regenerating the lockfile; do not treat the current branch as security-cleared for broad public production use until that is done.
+- Linting is not yet configured reliably in the current dependency manifest. Add ESLint and a compatible Next.js/TypeScript configuration together with a regenerated lockfile.
+- Add authenticated quotas, request IDs, structured logging, abuse monitoring, and a full deployment/WAF review before commercial launch.
 - Security headers are defense-in-depth, not a substitute for route-level controls.
 
-## 6. Verification
+## 7. Verification
 
 Before a change is merged to `main`, require:
 
@@ -60,7 +71,7 @@ The GitHub Actions workflow is intended to automate these checks. Do not treat a
 
 Linting is not yet configured reliably in the current dependency manifest. Add ESLint and a compatible Next.js/TypeScript configuration together with a regenerated lockfile before making lint a required check.
 
-## 7. Change management
+## 8. Change management
 
 - `main` is the production branch.
 - `Update` is the single active engineering branch.
@@ -68,7 +79,7 @@ Linting is not yet configured reliably in the current dependency manifest. Add E
 - Do not merge or deploy a production change without explicit owner approval.
 - Prefer small, reviewable commits with tests and documentation updated alongside behavior changes.
 
-## 8. Planned platform architecture (not implemented)
+## 9. Planned platform architecture (not implemented)
 
 The target platform is a modular monolith with asynchronous scan execution:
 
