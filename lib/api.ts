@@ -136,7 +136,7 @@ const RATE_LIMIT_SCRIPT = [
   "if current == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
   "local ttl = redis.call('PTTL', KEYS[1])",
   "return {current, ttl}",
-].join("\\n");
+].join("\n");
 
 export async function rateLimit(
   key: string,
