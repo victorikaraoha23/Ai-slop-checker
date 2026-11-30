@@ -67,7 +67,7 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
     return { address: host, family: literalFamily };
   }
   let dnsTimer: ReturnType<typeof setTimeout> | undefined;
-  let answers: Awaited<ReturnType<typeof lookup>>;
+  let answers: Array<{ address: string; family: number }>;
   try {
     answers = await Promise.race([
       lookup(host, { all: true, verbatim: true }),
