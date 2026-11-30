@@ -113,3 +113,9 @@ The API rate limiter uses the Upstash Redis REST API. Configure these server-onl
 Do not prefix either variable with `NEXT_PUBLIC_`, commit their values, or expose them in browser code. Local development without these values uses an in-memory fallback. Production and Preview fail closed with HTTP 503 when Redis is missing or unreachable; they do not silently fall back to per-instance counters. Re-deploy after adding or changing the variables.
 
 The current per-minute limits remain route-specific: text 40, document upload 15, roast 8, site scan 20, and page check 20 requests per client key. These are initial abuse-control limits, not customer-plan quotas.
+
+## 12. Static analysis
+
+- ESLint 10 is configured through the Next.js 16 flat configuration.
+- `npm run lint` invokes the ESLint CLI with zero warnings allowed.
+- CI runs the lint check alongside the dependency audit, typecheck, unit/API tests, production build, and browser tests.
