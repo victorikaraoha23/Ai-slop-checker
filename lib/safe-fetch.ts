@@ -90,8 +90,14 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
       method: 'GET',
       headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
       lookup: lookupPinned,
-      ...(url.protocol === 'https:' ? { servername: url.hostname.replace(/^\[|\]$/g, '') } : {}),
+      ...(url.protocol === 'https:' && !isIP(url.hostname.replace(/^\[|\]$/g, '')) ? { servername: url.hostname } : {}),
     }, (res) => {
+      const declaredLength = Number(res.headers['content-length'] ?? 0);
+      if (declaredLength > MAX_BYTES) {
+        res.destroy();
+        reject(new Error('The website response exceeds the 600 KB scan limit.'));
+        return;
+      }
       const chunks: Buffer[] = [];
       let size = 0;
       res.on('data', (chunk: Buffer | string) => {
