@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
     });
     if (!res.ok) return jsonOk({ opinion: null, disabled: false });
     const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const opinion: string | null = data?.choices?.[0]?.message?.content?.trim() ?? null;
+    const content = data?.choices?.[0]?.message?.content;
+    const opinion = typeof content === 'string' ? content.trim().slice(0, 500) || null : null;
     return jsonOk({ opinion, disabled: false });
   } catch {
     return jsonOk({ opinion: null, disabled: false });
