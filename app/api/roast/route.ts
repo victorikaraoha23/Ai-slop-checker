@@ -7,9 +7,9 @@ export const maxDuration = 30;
 export async function POST(req: NextRequest) {
   try {
     // This endpoint spends money on an LLM call — keep it tight.
-    if (!rateLimit(`roast:${clientIp(req)}`, 8)) {
-      return jsonErr('The critic is on a break. Try again in a minute.', 429);
-    }
+    const rate = await rateLimit(`roast:${clientIp(req)}`, 8);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('The critic is on a break. Try again in a minute.', 429);
     const body = await readJson(req);
     const rawFindings = Array.isArray(body.findings) ? body.findings : [];
     const findings = rawFindings.slice(0, 10).map((f) => ({
