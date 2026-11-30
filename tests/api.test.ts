@@ -4,6 +4,7 @@ import { POST as site } from '../app/api/site/route';
 import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
+import { safeFetchPage } from '../lib/safe-fetch';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -83,6 +84,22 @@ async function main() {
   {
     const res = await site(jsonReq({ url: 'ftp://example.com' }));
     check('non-http scheme rejected', res.status === 400, `got ${res.status}`);
+  }
+
+  // ---- safe outbound URL fetch ----
+  console.log('safe-fetch');
+  for (const target of [
+    'http://127.0.0.1/',
+    'http://10.0.0.1/',
+    'http://192.168.1.1/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://[::1]/',
+    'http://[fd00::1]/',
+    'http://example.com:8081/',
+  ]) {
+    let rejected = false;
+    try { await safeFetchPage(target); } catch { rejected = true; }
+    check(`blocks unsafe destination ${target}`, rejected);
   }
 
   // ---- /api/check ----
