@@ -69,9 +69,9 @@ async function extractDocx(buf: Buffer): Promise<string> {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`docs:${clientIp(req)}`, 15)) {
-      return jsonErr('Too many uploads. Try again in a minute.', 429);
-    }
+    const rate = await rateLimit(`docs:${clientIp(req)}`, 15);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many uploads. Try again in a minute.', 429);
     // Reject obviously oversized requests before multipart parsing. Content-Length
     // is advisory (clients may omit it), so also check the Blob size below.
     const contentLength = Number(req.headers.get('content-length') ?? 0);
