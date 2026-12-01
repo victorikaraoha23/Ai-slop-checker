@@ -36,10 +36,18 @@ export function walkHtml(node: HtmlNode, visit: (node: HtmlNode) => void): void 
   for (const child of node.childNodes ?? []) walkHtml(child, visit);
 }
 
-export function textContent(node: HtmlNode): string {
+export function walkVisibleHtml(node: HtmlNode, visit: (node: HtmlNode) => void, hidden = false): void {
+  const nowHidden = hidden || (Boolean(node.tagName) && !isVisibleElement(node));
+  if (nowHidden) return;
+  visit(node);
+  for (const child of node.childNodes ?? []) walkVisibleHtml(child, visit, nowHidden);
+}
+
+export function textContent(node: HtmlNode, hidden = false): string {
+  const nowHidden = hidden || (Boolean(node.tagName) && !isVisibleElement(node));
+  if (nowHidden) return '';
   if (node.nodeName === '#text') return node.value ?? '';
-  if (node.tagName && !isVisibleElement(node)) return '';
-  return (node.childNodes ?? []).map(textContent).join(' ');
+  return (node.childNodes ?? []).map((child) => textContent(child, nowHidden)).join(' ');
 }
 
 export function extractVisibleText(source: string, options: { excludeNavigation?: boolean; maxLength?: number } = {}): string {
