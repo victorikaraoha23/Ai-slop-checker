@@ -119,7 +119,7 @@ export default function HomePage() {
       };
     }
     if (siteReport) {
-      const builderLines = siteReport.site.builders.map((b) => ({ title: `${b.builder} fingerprint`, points: 9 }));
+      const builderLines = siteReport.site.builders.map((b) => ({ title: `${b.builder} builder marker`, points: 0 }));
       const findingLines = siteReport.design.findings.map((f) => ({ title: f.title, points: f.points }));
       return {
         host: siteReport.host, score: siteReport.design.score,
@@ -261,8 +261,8 @@ export default function HomePage() {
               <div className="receipt">
                 <div className="rc-head"><span>Slop receipt</span><span>{siteReport.host}</span></div>
                 <ol className="items">
-                  {siteReport.site.builders.map((b) => <li key={b.builder}><span>{b.builder} ({b.confidence})</span><span>+9</span></li>)}
-                  {siteReport.design.findings.map((f) => <li key={f.id}><span>{f.title}</span><span>+{f.points}</span></li>)}
+                  {siteReport.site.builders.map((b) => <li key={b.builder}><span>{b.builder} marker ({b.confidence})</span><span>INFO</span></li>)}
+                  {siteReport.design.findings.map((f) => <li key={f.id}><span>{f.title}</span><span>{f.points > 0 ? `+${f.points}` : 'INFO'}</span></li>)}
                 </ol>
                 <div className="total"><span>Total slop</span><span>{siteReport.design.score}/100</span></div>
               </div>
