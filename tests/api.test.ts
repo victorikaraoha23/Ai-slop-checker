@@ -44,13 +44,18 @@ async function main() {
   console.log('html-seo-regressions');
   {
     const example = analyzeHtml('<!doctype html><html><head><title>Example Domain</title></head><body><h1>Example Domain</h1><p>For use in illustrative examples.</p></body></html>');
-    check('Example Domain H1 is detected', !example.findings.some((f) => f.id === 'seo-h1') && example.goodMarks.some((m) => m.title === 'Clean heading spine'));
+    check('Example Domain H1 is detected', !example.findings.some((f) => f.id === 'seo-h1') && example.goodMarks.some((m) => m.title === 'Primary heading detected'));
     const attributed = analyzeHtml('<html><body><h1 class="hero-title" id="main">A clear heading</h1></body></html>');
     check('H1 with attributes is detected', !attributed.findings.some((f) => f.id === 'seo-h1'));
     const customElement = analyzeHtml('<html><body><h1-widget>Not a heading</h1-widget></body></html>');
     check('custom h1-prefixed element is not counted as H1', customElement.findings.some((f) => f.id === 'seo-h1'));
     const singleQuotedMeta = analyzeHtml('<html><head><meta content="A useful summary" name=\'description\'></head><body><h1>Heading</h1></body></html>');
     check('single-quoted meta description is recognized', !singleQuotedMeta.findings.some((f) => f.id === 'seo-desc'));
+    check('SEO advisory findings do not inflate slop score', example.findings.every((f) => f.points === 0));
+    const modernDesign = analyzeHtml('<html><head><title>Product</title><meta name="description" content="A useful product summary"></head><body><main class="flex grid rounded-2xl bg-gradient-to-r from-indigo-500 to-cyan-500"><h1>Product for teams</h1><p>Built with Next.js, Tailwind and Geist.</p><button>Get started</button></main></body></html>');
+    check('popular frameworks and visual styles are not scored as slop', modernDesign.findings.length === 0);
+    const unfinished = analyzeHtml('<html><body><main><h1>Launch</h1><p>TODO: replace this with the final product description.</p></main></body></html>');
+    check('actual placeholder content remains a scored finding', unfinished.findings.some((f) => f.id === 'copy-placeholder' && f.points > 0));
   }
   // ---- distributed/local rate-limit contract ----
   console.log('rate-limit');
