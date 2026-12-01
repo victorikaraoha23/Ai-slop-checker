@@ -1,5 +1,5 @@
 import type { Finding, GoodMark, Verdict } from './types';
-import { parseHtmlDocument, getAttribute, isVisibleElement, textContent, walkHtml, type HtmlNode } from './html';
+import { parseHtmlDocument, getAttribute, isVisibleElement, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from './html';
 
 const CLICHE_PHRASES: Array<[RegExp, string]> = [
   [/\bdelve\b/i, 'delve'],
@@ -140,8 +140,8 @@ function detectSeoHygiene(document: HtmlNode, findings: Finding[], good: GoodMar
   }
 
   let h1Count = 0;
-  walkHtml(body, (node) => {
-    if (node.tagName === 'h1' && isVisibleElement(node)) h1Count += 1;
+  walkVisibleHtml(body, (node) => {
+    if (node.tagName === 'h1') h1Count += 1;
   });
   if (h1Count === 0) {
     push(findings, {
