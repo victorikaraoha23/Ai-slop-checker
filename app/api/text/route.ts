@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
         .slice(0, 20)
         .map((s, i) => {
           const q = quickScore(asString(s?.text, 4000));
-          return { id: typeof s?.id === 'string' ? s.id : `snippet-${i}`, ...q, confidence: q.score <= 35 || q.score >= 65 ? 'high' : 'low' };
+          return { id: typeof s?.id === 'string' ? s.id : `snippet-${i}`, ...q, confidence: 'low' };
         });
       return jsonOk({ results: out });
     }
