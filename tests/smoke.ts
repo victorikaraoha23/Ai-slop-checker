@@ -1,5 +1,5 @@
 import { analyzeText } from '../lib/text/ensemble';
-import { detectBuilders } from '../lib/site/fingerprints';
+import { detectBuilders, siteVerdict } from '../lib/site/fingerprints';
 import { analyzeHtml, scoreFindings } from '../lib/analyze';
 import { quickScore } from '../lib/text/ensemble';
 
@@ -44,6 +44,7 @@ const bolt = detectBuilders('<html></html>', { 'x-powered-by': 'Bolt.new' });
 check('bolt via header', bolt.some((h) => h.builder === 'Bolt'));
 const clean = detectBuilders('<html><body><h1>hand made</h1></body></html>', {});
 check('clean page, no hits', clean.length === 0);
+check('absence of builder markers does not claim hand-built', /does not establish/i.test(siteVerdict([])));
 
 console.log('design heuristics');
 const { findings } = analyzeHtml('<html><head><title>My Cool App</title></head><body class="flex bg-gradient-to-r from-violet-500 to-blue-500 rounded-2xl"><h1 class="font-bold">Unlock seamless synergy</h1></body></html>');
