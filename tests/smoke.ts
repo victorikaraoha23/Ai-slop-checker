@@ -32,6 +32,8 @@ check('quick score uses non-attributive heuristic labels', ['low-signal', 'mixed
 check('text verdict does not claim human or AI authorship', !/human-written|AI-generated|slop detected/i.test(sample.verdict));
 check('uncalibrated text analysis remains low confidence', sample.confidence === 'low');
 check('language is not guessed from a four-word English heuristic', sample.language === 'undetermined');
+const tiny = analyzeText('The cat sat on the mat.');
+check('insufficient text abstains to a neutral score', tiny.score === 50 && tiny.confidence === 'low', `got ${tiny.score}`);
 
 console.log('site fingerprints');
 const lovable = detectBuilders('<script src="https://cdn.gpteng.co/gptengineer.js"></script><img src="/lovable-uploads/x.png">', {});
