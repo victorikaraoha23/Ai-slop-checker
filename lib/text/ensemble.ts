@@ -47,7 +47,7 @@ export function analyzeText(raw: string): TextAnalysis {
     enginesFlagged: engines.filter((e) => e.score >= 0.65).length,
     enginesTotal: engines.length,
     engines, wordCount,
-    language: /\b(the|and|of|to)\b/i.test(text) ? 'en' : 'other',
+    language: 'undetermined',
     paragraphs,
   };
 }
