@@ -1,5 +1,5 @@
 import type { Finding, GoodMark, Verdict } from './types';
-import { parseHtmlDocument, getAttribute, isVisibleElement, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from './html';
+import { parseHtmlDocument, getAttribute, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from './html';
 
 const CLICHE_PHRASES: Array<[RegExp, string]> = [
   [/\bdelve\b/i, 'delve'],
@@ -23,11 +23,6 @@ const CLICHE_PHRASES: Array<[RegExp, string]> = [
   [/\bat your fingertips/i, 'at your fingertips'],
   [/\bpowerful yet (simple|easy)/i, 'powerful-yet-simple'],
 ];
-
-function countMatches(hay: string, re: RegExp): number {
-  const m = hay.match(re);
-  return m ? m.length : 0;
-}
 
 function snippetAround(hay: string, idx: number, radius = 42): string {
   const start = Math.max(0, idx - radius);
