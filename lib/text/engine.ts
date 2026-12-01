@@ -2,15 +2,15 @@ export interface TextEngineResult {
   engine: string;
   code: string;
   kind: 'statistical' | 'linguistic' | 'structural';
-  score: number; // 0..1, higher = more AI-like
+  score: number; // 0..1, higher = more of this measured pattern; not AI probability
   label: string; // clean | suspicious | slop
   details: string;
 }
 
 export interface TextAnalysis {
-  score: number; // 0..100
+  score: number; // 0..100 uncalibrated heuristic signal index, not probability
   verdict: string;
-  confidence: 'low' | 'medium' | 'high';
+  confidence: 'low' | 'medium' | 'high'; // current heuristics are uncalibrated; expected to remain low
   enginesFlagged: number;
   enginesTotal: number;
   engines: TextEngineResult[];
