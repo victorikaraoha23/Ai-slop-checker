@@ -33,7 +33,10 @@ check(
 );
 
 const q = quickScore(AI_SAMPLE);
-check('quick score labels ai/mixed', q.label === 'ai' || q.label === 'mixed', `got ${q.label}`);
+check('quick score uses non-attributive heuristic labels', ['low-signal', 'mixed-signal', 'high-signal'].includes(q.label), `got ${q.label}`);
+check('text verdict does not claim human or AI authorship', !/human-written|AI-generated|slop detected/i.test(ai.verdict));
+check('uncalibrated text analysis remains low confidence', ai.confidence === 'low');
+check('language is not guessed from a four-word English heuristic', ai.language === 'undetermined');
 
 console.log('site fingerprints');
 const lovable = detectBuilders('<script src="https://cdn.gpteng.co/gptengineer.js"></script><img src="/lovable-uploads/x.png">', {});
