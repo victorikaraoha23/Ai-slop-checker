@@ -51,10 +51,10 @@ export function SiteReport({ report }: { report: SiteReport }) {
       <div className="lab-verdict">
         <Gauge score={report.design.score} />
         <div>
-          <h2 className="verdict-sm">Design slop: {report.design.score}/100</h2>
+          <h2 className="verdict-sm">Observable issues: {report.design.score}/100</h2>
           {report.text ? (
-            <p className="fine">Copy read: {report.text.verdict} ({report.text.score}/100, {report.text.confidence} confidence)</p>
-          ) : <p className="fine">Not enough on-page copy to score the words.</p>}
+            <p className="fine">Experimental writing-style signals: {report.text.verdict} ({report.text.score}/100, {report.text.confidence} confidence)</p>
+          ) : <p className="fine">Not enough on-page copy for the experimental writing-style review.</p>}
         </div>
       </div>
       {report.aiAnalysis ? (
