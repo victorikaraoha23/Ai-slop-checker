@@ -20,14 +20,14 @@ async function generateAiAnalysis(host: string, score: number, findings: ReturnT
   if (!config) return null;
   try {
     const evidence = findings.slice(0, 8).map((f) => `${f.title}: ${f.note}`).join('\\n');
-    const copy = text ? `Copy classifier: ${text.verdict}, ${text.score}/100 (${text.confidence} confidence).` : 'No meaningful copy sample.';
+    const copy = text ? `Experimental writing-style index: ${text.verdict}, ${text.score}/100 (always low confidence; not an authorship probability).` : 'No meaningful copy sample.';
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(12_000),
       headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://ai-slop-checker.vercel.app', 'X-Title': 'slopcheck' },
       body: JSON.stringify({
         model: config.model,
         messages: [
-          { role: 'system', content: 'You are an expert web design auditor. Write 3 short plain-text paragraphs: your evidence-based conclusion, the strongest signals, and one practical next step. Treat heuristic scores as clues, not proof. Do not use markdown headings.' },
+          { role: 'system', content: 'You are an expert website quality auditor. Write 3 short plain-text paragraphs: an evidence-based conclusion, the strongest observable issues, and one practical next step. Never infer whether content was written by a human or AI. The experimental writing-style index is not an authorship test or probability. Do not use markdown headings.' },
           { role: 'user', content: `Site: ${host}\nDesign score: ${score}/100\n${copy}\nEvidence:\n${evidence || 'No suspicious design signals.'}` },
         ], temperature: 0.2, max_tokens: 280,
       }),
