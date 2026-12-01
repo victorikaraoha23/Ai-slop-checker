@@ -1,9 +1,5 @@
 import type { Finding, GoodMark, Verdict } from './types';
-
-interface HtmlSignals {
-  html: string;
-  text: string;
-}
+import { parseHtmlDocument, getAttribute, isVisibleElement, textContent, walkHtml, type HtmlNode } from './html';
 
 const CLICHE_PHRASES: Array<[RegExp, string]> = [
   [/\bdelve\b/i, 'delve'],
@@ -41,27 +37,27 @@ function snippetAround(hay: string, idx: number, radius = 42): string {
 
 export function analyzeHtml(rawHtml: string, pageText?: string): { findings: Finding[]; goodMarks: GoodMark[] } {
   const html = rawHtml.slice(0, 600_000);
-  const text = (pageText ?? stripTags(html)).slice(0, 60_000);
+  const document = parseHtmlDocument(html);
+  const body = findFirst(document, 'body') ?? document;
+  const text = (pageText ?? textContent(body)).slice(0, 60_000);
   const textLower = text.toLowerCase();
   const findings: Finding[] = [];
   const goodMarks: GoodMark[] = [];
-  const sig: HtmlSignals = { html, text };
 
-  // Only observable content defects and page-structure checks contribute findings.
-  // Framework, font, color, gradient, radius, icon and layout preferences are not
-  // reliable evidence of AI generation or poor design, so they are not scored.
+  // HTML structure is parsed according to the HTML parsing algorithm. We only
+  // score concrete content defects; SEO hygiene checks are informational.
   detectCopy(findings, goodMarks, textLower, text);
-  detectSeoHygiene(sig, findings, goodMarks);
+  detectSeoHygiene(document, findings, goodMarks);
 
   return { findings, goodMarks };
 }
 
-function stripTags(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ');
+function findFirst(root: HtmlNode, tagName: string): HtmlNode | undefined {
+  let found: HtmlNode | undefined;
+  walkHtml(root, (node) => {
+    if (!found && node.tagName === tagName) found = node;
+  });
+  return found;
 }
 
 function push(findings: Finding[], f: Finding) {
@@ -114,29 +110,23 @@ function detectCopy(findings: Finding[], good: GoodMark[], textLower: string, te
   }
 }
 
-function readTagAttributes(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(tag))) {
-    const name = match[1].toLowerCase();
-    if (name !== 'meta' && !(name in attrs)) attrs[name] = match[2] ?? match[3] ?? match[4] ?? '';
-  }
-  return attrs;
-}
+function detectSeoHygiene(document: HtmlNode, findings: Finding[], good: GoodMark[]) {
+  const head = findFirst(document, 'head');
+  const body = findFirst(document, 'body') ?? document;
+  let hasUsefulDescription = false;
+  let titleNode: HtmlNode | undefined;
 
-function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[]) {
-  // Inspect document markup, not scripts, styles or comments that may contain
-  // strings resembling HTML. These checks are advisory and never affect slop score.
-  const visibleMarkup = sig.html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, ' ')
-    .replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ');
-  const tags = visibleMarkup.match(/<meta\b[^>]*>/gi) ?? [];
-  const hasUsefulDescription = tags.some((tag) => {
-    const attrs = readTagAttributes(tag);
-    return attrs.name?.toLowerCase() === 'description' && Boolean(attrs.content?.trim());
-  });
+  if (head) {
+    walkHtml(head, (node) => {
+      if (node.tagName === 'meta' &&
+          getAttribute(node, 'name')?.toLowerCase() === 'description' &&
+          Boolean(getAttribute(node, 'content')?.trim())) {
+        hasUsefulDescription = true;
+      }
+      if (!titleNode && node.tagName === 'title') titleNode = node;
+    });
+  }
+
   if (!hasUsefulDescription) {
     push(findings, {
       id: 'seo-desc',
@@ -144,12 +134,15 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
       title: 'SEO: Add a page description',
       points: 0,
       roast: 'Search snippets could use a deliberate summary.',
-      note: 'No non-empty meta description was found in the fetched HTML. Search engines may generate their own snippet; this is an optimization opportunity, not a ranking penalty.',
-      evidence: [{ label: 'No non-empty meta[name="description"] in fetched markup' }],
+      note: 'No non-empty meta description was found in the parsed document head. Search engines may generate their own snippet; this is an optimization opportunity, not a ranking penalty.',
+      evidence: [{ label: 'No non-empty meta[name="description"] in parsed document head' }],
     });
   }
 
-  const h1Count = countMatches(visibleMarkup.toLowerCase(), /<h1(?:\s|>)/g);
+  let h1Count = 0;
+  walkHtml(body, (node) => {
+    if (node.tagName === 'h1' && isVisibleElement(node)) h1Count += 1;
+  });
   if (h1Count === 0) {
     push(findings, {
       id: 'seo-h1',
@@ -157,17 +150,16 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
       title: 'SEO: No primary H1 detected',
       points: 0,
       roast: 'Give the main page topic a clear, visible heading.',
-      note: 'No H1 start tag was found in the fetched HTML. Client-rendered content may not be present in this server response, so verify the rendered page before treating this as a confirmed issue.',
-      evidence: [{ label: 'No <h1> element in fetched HTML' }],
+      note: 'No visible H1 was found in the parsed HTML response. Client-rendered content may not be present in this response, so verify the rendered page before treating this as a confirmed issue.',
+      evidence: [{ label: 'No visible H1 element in parsed document body' }],
     });
   } else {
-    good.push({ title: 'Primary heading detected', note: `Found ${h1Count} H1 element(s) in the fetched HTML. Multiple H1s are not automatically an error; check that the heading hierarchy is meaningful.` });
+    good.push({ title: 'Primary heading detected', note: `Found ${h1Count} visible H1 element(s) in the parsed document. Multiple H1s are not automatically an error; check that the heading hierarchy is meaningful.` });
   }
 
-  const titleMatch = visibleMarkup.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
-  const titleText = titleMatch?.[1]?.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() ?? '';
+  const titleText = titleNode ? textContent(titleNode).replace(/\\s+/g, ' ').trim() : '';
   if (titleText.length >= 5 && !/^(untitled|my (?:v0|next|react|vite) app|new (?:project|app))$/i.test(titleText)) {
-    good.push({ title: 'Page title present', note: 'A non-empty document title was found.' });
+    good.push({ title: 'Page title present', note: 'A non-empty document title was found in the parsed document head.' });
   }
 }
 
