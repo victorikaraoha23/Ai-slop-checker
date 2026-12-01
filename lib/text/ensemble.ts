@@ -16,10 +16,12 @@ export function analyzeText(raw: string): TextAnalysis {
   // Engines that abstain (score 0 with a "too short"/skip note) don't vote:
   // renormalize weights over voting engines only.
   const voting = engines.map((r, i) =>
-    r.score === 0 && /too short|skipped/i.test(r.details) ? 0 : (WEIGHTS[i] ?? 0.1),
+    r.score === 0 && /too short|skipped|needs at least|insufficient/i.test(r.details) ? 0 : (WEIGHTS[i] ?? 0.1),
   );
-  const wSum = voting.reduce((a, b) => a + b, 0) || 1;
-  const weighted = engines.reduce((sum, r, i) => sum + r.score * (voting[i] ?? 0), 0) / wSum;
+  const wSum = voting.reduce((a, b) => a + b, 0);
+  const weighted = wSum > 0
+    ? engines.reduce((sum, r, i) => sum + r.score * (voting[i] ?? 0), 0) / wSum
+    : 0.5;
   // Short-text pull toward neutral (mirrors SlopTotal's short-text adjustment).
   const pull = wordCount < 80 ? wordCount / (wordCount + 40) : 1;
   const score = Math.round(Math.max(0, Math.min(100, weighted * 100 * pull + 50 * (1 - pull))));
