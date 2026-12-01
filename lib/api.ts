@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { createHash } from 'node:crypto';
 
 /* ------------------------------------------------------------------ *
  * Shared API layer — one response shape for every route, plus the
@@ -32,14 +33,62 @@ export function jsonErr(message: string, status = 400): NextResponse<ApiErr> {
   });
 }
 
-/** Parse a JSON body without throwing; returns `{}` on any failure. */
+/** Parse a bounded JSON body; oversized or malformed input becomes an empty object. */
 export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
+  const maxBytes = 256 * 1024;
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (contentLength > maxBytes || !req.body) return {};
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
-    const v = await req.json();
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return {};
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
   } catch {
     return {};
   }
+}
+
+/** Read a provider JSON response with a strict byte ceiling. */
+export async function readBoundedJsonResponse(response: Response, maxBytes = 64 * 1024): Promise<unknown> {
+  const declared = Number(response.headers.get('content-length') ?? 0);
+  if (declared > maxBytes) throw new Error('AI provider response exceeded the size limit.');
+  if (!response.body) throw new Error('AI provider returned an empty response.');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new Error('AI provider response exceeded the size limit.');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
 export function asString(v: unknown, max = 4096): string {
@@ -69,31 +118,91 @@ export function isPrivateHost(hostname: string): boolean {
   return PRIVATE.test(h);
 }
 
-/** Best-effort client IP from proxy headers (for rate limiting). */
+/** Best-effort client IP. Prefer the platform-set single-IP header over a client-supplied XFF chain. */
 export function clientIp(req: NextRequest): string {
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
   const real = req.headers.get('x-real-ip');
   if (real) return real.trim();
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',').at(-1)?.trim() || 'local';
   return 'local';
 }
 
-/* Fixed-window, in-memory rate limiter. Note: on serverless this is
- * per-instance and best-effort — it deters naive abuse, it is not a
- * distributed limiter. Generous limits so legitimate use never trips. */
-const buckets = new Map<string, number[]>();
-export function rateLimit(key: string, limit: number, windowMs = 60_000): boolean {
+/* Distributed fixed-window rate limiting via Upstash Redis REST.
+ * Local development may use an in-memory fallback. Production fails closed
+ * when Redis is missing or unreachable; never silently downgrade to per-instance
+ * counters in a serverless deployment. */
+export interface RateLimitResult {
+  allowed: boolean;
+  unavailable: boolean;
+}
+
+const localBuckets = new Map<string, number[]>();
+
+function localRateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
-  const arr = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (arr.length >= limit) {
-    buckets.set(key, arr);
+  const active = (localBuckets.get(key) ?? []).filter((time) => now - time < windowMs);
+  if (active.length >= limit) {
+    localBuckets.set(key, active);
     return false;
   }
-  arr.push(now);
-  buckets.set(key, arr);
-  // Opportunistic cleanup so the map can't grow without bound.
-  if (buckets.size > 5000) {
-    for (const [k, v] of buckets) if (v.every((t) => now - t >= windowMs)) buckets.delete(k);
+  active.push(now);
+  localBuckets.set(key, active);
+  if (localBuckets.size > 5000) {
+    for (const [bucket, times] of localBuckets) {
+      if (times.every((time) => now - time >= windowMs)) localBuckets.delete(bucket);
+    }
   }
   return true;
+}
+
+const RATE_LIMIT_SCRIPT = [
+  "local current = redis.call('INCR', KEYS[1])",
+  "if current == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
+  "local ttl = redis.call('PTTL', KEYS[1])",
+  "return {current, ttl}",
+].join("\n");
+
+export async function rateLimit(
+  key: string,
+  limit: number,
+  windowMs = 60_000,
+): Promise<RateLimitResult> {
+  const restUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const restToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!restUrl || !restToken) {
+    if (process.env.NODE_ENV === 'production') return { allowed: false, unavailable: true };
+    return { allowed: localRateLimit(key, limit, windowMs), unavailable: false };
+  }
+
+  try {
+    const endpoint = new URL(restUrl);
+    if (endpoint.protocol !== 'https:' && process.env.NODE_ENV === 'production') {
+      throw new Error('Redis REST endpoint must use HTTPS.');
+    }
+
+    const digest = createHash('sha256').update(key).digest('hex');
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${restToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(['EVAL', RATE_LIMIT_SCRIPT, '1', `slopcheck:rate:${digest}`, String(windowMs)]),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2_000),
+    });
+
+    const payload = await response.json() as { result?: unknown; error?: string };
+    if (!response.ok || payload.error || !Array.isArray(payload.result)) {
+      throw new Error('Redis rate-limit command failed.');
+    }
+
+    const count = Number(payload.result[0]);
+    if (!Number.isFinite(count) || count < 1) throw new Error('Redis returned an invalid rate-limit count.');
+    return { allowed: count <= limit, unavailable: false };
+  } catch {
+    if (process.env.NODE_ENV === 'production') return { allowed: false, unavailable: true };
+    return { allowed: localRateLimit(key, limit, windowMs), unavailable: false };
+  }
 }

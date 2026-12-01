@@ -7,9 +7,9 @@ const MAX_TEXT = 100_000;
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`text:${clientIp(req)}`, 40)) {
-      return jsonErr('Too many requests. Slow down for a minute.', 429);
-    }
+    const rate = await rateLimit(`text:${clientIp(req)}`, 40);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many requests. Slow down for a minute.', 429);
     const body = await readJson(req);
 
     // Batch snippet mode (extension API).
@@ -18,14 +18,14 @@ export async function POST(req: NextRequest) {
         .slice(0, 20)
         .map((s, i) => {
           const q = quickScore(asString(s?.text, 4000));
-          return { id: typeof s?.id === 'string' ? s.id : `snippet-${i}`, ...q, confidence: q.score <= 35 || q.score >= 65 ? 'high' : 'low' };
+          return { id: typeof s?.id === 'string' ? s.id : `snippet-${i}`, ...q, confidence: 'low' };
         });
       return jsonOk({ results: out });
     }
 
     const text = asString(body.text, MAX_TEXT);
     if (text.trim().length < 50) {
-      return jsonErr('Paste at least ~50 characters for a reliable read.');
+      return jsonErr('Paste at least ~50 characters for a more useful heuristic review.');
     }
     const mode = body.mode === 'quick' ? 'quick' : 'full';
     if (mode === 'quick') {

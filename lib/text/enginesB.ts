@@ -16,7 +16,7 @@ export const readability: Engine = {
   name: 'Readability Uniformity',
   code: 'RU',
   kind: 'linguistic',
-  describe: 'Cross-paragraph Flesch consistency; machines hold one register.',
+  describe: 'Compares readability variation across sections; genre and audience strongly affect this measure.',
   run(text) {
     const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.split(/\s+/).length >= 30);
     const chunks = paras.length >= 3 ? paras : (() => {
@@ -46,7 +46,7 @@ export const perplexityProxy: Engine = {
   name: 'Predictability Scan',
   code: 'PX',
   kind: 'statistical',
-  describe: 'Common-word density: the most guessable word in every slot.',
+  describe: 'Measures common-word share using a fixed list; this is not a language-model perplexity estimate.',
   run(text) {
     const COMMON = new Set('the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were has had have been will would should could important however often always never very really significant specific general various numerous'.split(' '));
     const w = text.toLowerCase().match(/[a-z']+/g) ?? [];
@@ -61,8 +61,10 @@ export const structural: Engine = {
   name: 'Structure Audit',
   code: 'SA',
   kind: 'structural',
-  describe: 'Listicles, em-dash chains, triplet rhythms, hedging tics.',
+  describe: 'Counts selected formatting and rhetorical patterns; these are common human writing choices too.',
   run(text) {
+    const wordCount = (text.match(/\S+/g) ?? []).length;
+    if (wordCount < 80) return { score: 0, details: 'Needs at least 80 words.' };
     let points = 0;
     const notes: string[] = [];
     const lists = (text.match(/(^|\n)\s*(?:[-*•\d]+\.|[-*•])\s+/g) ?? []).length;
@@ -82,7 +84,7 @@ export const sentiment: Engine = {
   name: 'Sentiment Flatline',
   code: 'SE',
   kind: 'linguistic',
-  describe: 'Paragraph-to-paragraph sentiment variance; AI stays agreeable.',
+  describe: 'Estimates sentiment variation with a small word list; sarcasm, context and domain language are not understood.',
   run(text) {
     const POS = new Set('great excellent amazing wonderful fantastic love best brilliant outstanding impressive remarkable powerful innovative success happy benefit advantage opportunity growth enjoy like good better strong positive'.split(' '));
     const NEG = new Set('bad terrible awful horrible hate worst fail failure poor weak problem issue risk threat loss bad difficult hard wrong negative concern lack'.split(' '));

@@ -1,15 +1,16 @@
 /** @type {import('next').NextConfig} */
 
-// Baseline Content-Security-Policy. Kept permissive enough for this app
-// (Google Fonts, inline styles, thum.io screenshots, canvas) while still
-// blocking unexpected script/object sources.
+// Production CSP avoids eval; development retains it for the Next.js dev runtime.
+const scriptPolicy = process.env.NODE_ENV === 'development'
+  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+  : "script-src 'self' 'unsafe-inline'";
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  scriptPolicy,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https://image.thum.io https://r.jina.ai",
-  "connect-src 'self' https://r.jina.ai https://openrouter.ai",
+  "img-src 'self' data: blob: https://image.thum.io",
+  "connect-src 'self' https://openrouter.ai",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -18,21 +19,17 @@ const csp = [
 
 const nextConfig = {
   reactStrictMode: true,
-  images: { remotePatterns: [{ protocol: 'https', hostname: '**' }] },
   poweredByHeader: false,
   // Keep these Node-only libs out of the webpack bundle so their Node
   // builds (not browser/worker builds) are used in serverless functions.
-  // (Next 14 uses the `experimental.` prefix; Next 15 renames it to
-  // `serverExternalPackages`.)
+  // Keep Node-only document parsers external to server bundles.
   // `outputFileTracingIncludes` is required because pdf.js dynamically
   // imports its worker (`pdf.worker.mjs`) at runtime — Next's file tracer
   // cannot see that import, so the worker was absent from the deployed
   // bundle ("Cannot find module .../pdf.worker.mjs imported from .../pdf.mjs").
-  experimental: {
-    serverComponentsExternalPackages: ['pdfjs-dist', 'mammoth'],
-    outputFileTracingIncludes: {
-      '/api/docs': ['node_modules/pdfjs-dist/**/*'],
-    },
+  serverExternalPackages: ['pdfjs-dist', 'mammoth'],
+  outputFileTracingIncludes: {
+    '/api/docs': ['node_modules/pdfjs-dist/**/*'],
   },
   async headers() {
     return [

@@ -2,15 +2,15 @@ export interface TextEngineResult {
   engine: string;
   code: string;
   kind: 'statistical' | 'linguistic' | 'structural';
-  score: number; // 0..1, higher = more AI-like
-  label: string; // clean | suspicious | slop
+  score: number; // 0..1, higher = more of this measured pattern; not AI probability
+  label: string; // low-signal | mixed-signal | high-signal
   details: string;
 }
 
 export interface TextAnalysis {
-  score: number; // 0..100
+  score: number; // 0..100 uncalibrated heuristic signal index, not probability
   verdict: string;
-  confidence: 'low' | 'medium' | 'high';
+  confidence: 'low' | 'medium' | 'high'; // current heuristics are uncalibrated; expected to remain low
   enginesFlagged: number;
   enginesTotal: number;
   engines: TextEngineResult[];
@@ -20,9 +20,9 @@ export interface TextAnalysis {
 }
 
 export function engineLabel(score: number): string {
-  if (score < 0.4) return 'clean';
-  if (score < 0.65) return 'suspicious';
-  return 'slop';
+  if (score < 0.4) return 'low-signal';
+  if (score < 0.65) return 'mixed-signal';
+  return 'high-signal';
 }
 
 export interface Engine {
@@ -39,6 +39,6 @@ export function wrap(e: Engine, text: string): TextEngineResult {
     const score = Math.max(0, Math.min(1, r.score));
     return { engine: e.name, code: e.code, kind: e.kind, score, label: engineLabel(score), details: r.details };
   } catch {
-    return { engine: e.name, code: e.code, kind: e.kind, score: 0, label: 'clean', details: 'Engine skipped (input too short).' };
+    return { engine: e.name, code: e.code, kind: e.kind, score: 0, label: 'low-signal', details: 'Engine skipped (input too short).' };
   }
 }

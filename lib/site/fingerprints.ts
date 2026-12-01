@@ -69,7 +69,7 @@ export function detectBuilders(html: string, headers: Record<string, string>): B
       hits.push({
         builder: b.name,
         confidence: 'confirmed',
-        evidence: strongHits.map((_, i) => b.evidence[i]).filter(Boolean),
+        evidence: [...strongHits.map((re) => `Strong marker: ${re.source}`), ...weakHits.map((re) => `Supporting marker: ${re.source}`)],
       });
     } else if (weakHits.length === 1 && !hits.some((h) => h.builder === b.name)) {
       hits.push({ builder: b.name, confidence: 'possible', evidence: ['single weak marker'] });
@@ -79,7 +79,7 @@ export function detectBuilders(html: string, headers: Record<string, string>): B
 }
 
 export function siteVerdict(hits: BuilderHit[]): string {
-  if (!hits.length) return 'No builder fingerprints — hand-built or markers removed.';
+  if (!hits.length) return 'No known builder markers detected. This does not establish whether the site was hand-built or generated.';
   const c = hits.filter((h) => h.confidence === 'confirmed');
   if (c.length) return `Built with ${c.map((h) => h.builder).join(' + ')} (confirmed).`;
   return `Possibly built with ${hits.map((h) => h.builder).join(', ')}.`;

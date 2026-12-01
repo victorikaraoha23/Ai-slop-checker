@@ -1,86 +1,55 @@
 import { NextRequest } from 'next/server';
+import { getOpenRouterConfig } from '@/lib/env';
+import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml } from '@/lib/analyze';
 import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
+import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
-import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString } from '@/lib/api';
+import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
-async function fetchPage(url: string): Promise<{ html: string; headers: Record<string, string> }> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)' },
-      redirect: 'follow',
-    });
-    // Re-validate the final host after redirects (SSRF via open redirect).
-    const finalHost = new URL(res.url || url).hostname;
-    if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|169\.254\.)/i.test(finalHost)) {
-      throw new Error('Redirect led to a private address — blocked.');
-    }
-    if (!res.ok) throw new Error(`Fetch returned ${res.status}. The site may block bots.`);
-    const html = (await res.text()).slice(0, 600_000);
-    const headers: Record<string, string> = {};
-    res.headers.forEach((v, k) => { headers[k] = v; });
-    return { html, headers };
-  } finally {
-    clearTimeout(t);
-  }
-}
 
 function mainContent(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
-    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 20_000);
+  return extractVisibleText(html, { excludeNavigation: true, maxLength: 20_000 });
 }
 
 async function generateAiAnalysis(host: string, score: number, findings: ReturnType<typeof analyzeHtml>['findings'], text: ReturnType<typeof analyzeText> | null): Promise<string | null> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 9000);
+  const config = getOpenRouterConfig();
+  if (!config) return null;
   try {
     const evidence = findings.slice(0, 8).map((f) => `${f.title}: ${f.note}`).join('\\n');
-    const copy = text ? `Copy classifier: ${text.verdict}, ${text.score}/100 (${text.confidence} confidence).` : 'No meaningful copy sample.';
+    const copy = text ? `Experimental writing-style index: ${text.verdict}, ${text.score}/100 (always low confidence; not an authorship probability).` : 'No meaningful copy sample.';
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST', signal: controller.signal,
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://ai-slop-checker.vercel.app', 'X-Title': 'slopcheck' },
+      method: 'POST', signal: AbortSignal.timeout(12_000),
+      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://ai-slop-checker.vercel.app', 'X-Title': 'slopcheck' },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+        model: config.model,
         messages: [
-          { role: 'system', content: 'You are an expert web design auditor. Write 3 short plain-text paragraphs: your evidence-based conclusion, the strongest signals, and one practical next step. Treat heuristic scores as clues, not proof. Do not use markdown headings.' },
+          { role: 'system', content: 'You are an expert website quality auditor. Write 3 short plain-text paragraphs: an evidence-based conclusion, the strongest observable issues, and one practical next step. Never infer whether content was written by a human or AI. The experimental writing-style index is not an authorship test or probability. Do not use markdown headings.' },
           { role: 'user', content: `Site: ${host}\nDesign score: ${score}/100\n${copy}\nEvidence:\n${evidence || 'No suspicious design signals.'}` },
         ], temperature: 0.2, max_tokens: 280,
       }),
     });
     if (!res.ok) return null;
-    const data = await res.json();
+    const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
     const output = data?.choices?.[0]?.message?.content;
     return typeof output === 'string' && output.trim() ? output.trim().slice(0, 1800) : null;
   } catch { return null; }
-  finally { clearTimeout(timeout); }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`site:${clientIp(req)}`, 20)) {
-      return jsonErr('Too many scans right now. Try again in a minute.', 429);
-    }
+    const rate = await rateLimit(`site:${clientIp(req)}`, 20);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many scans right now. Try again in a minute.', 429);
     const body = await readJson(req);
     const url = normalizeUrl(asString(body.url, 2048));
     const host = new URL(url).hostname.replace(/^www\./, '');
     const includeText = body.include_text !== false;
 
-    const { html, headers } = await fetchPage(url);
+    const { html, headers, url: finalUrl } = await safeFetchPage(url);
     const builders = detectBuilders(html, headers);
     const { findings, goodMarks } = analyzeHtml(html);
     const points = findings.reduce((s, f) => s + f.points, 0);
@@ -96,7 +65,7 @@ export async function POST(req: NextRequest) {
 
     return jsonOk({
       host,
-      url,
+      url: finalUrl,
       site: { builders, verdict: siteVerdict(builders) },
       design: { score: designScore, findings, goodMarks },
       text: textAnalysis,

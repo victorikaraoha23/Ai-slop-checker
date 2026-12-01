@@ -1,32 +1,22 @@
 import { NextRequest } from 'next/server';
+import { getOpenRouterConfig } from '@/lib/env';
+import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
-import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson } from '@/lib/api';
+import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
 async function fetchHtml(url: string): Promise<{ html: string; text: string; title: string | null }> {
-  const target = 'https://r.jina.ai/' + url;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 18000);
-  try {
-    const res = await fetch(target, {
-      signal: ctrl.signal,
-      headers: { 'X-Return-Format': 'html', 'User-Agent': 'slopcheck/1.0' },
-    });
-    if (!res.ok) throw new Error(`Reader returned ${res.status}. The site may block bots.`);
-    const html = await res.text();
-    const title = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim() ?? null;
-    const text = html
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .slice(0, 60000);
-    return { html: html.slice(0, 600000), text, title };
-  } finally {
-    clearTimeout(t);
-  }
+  const { html } = await safeFetchPage(url);
+  const title = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim() ?? null;
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60000);
+  return { html: html.slice(0, 600000), text, title };
 }
 
 function screenshotFor(url: string): string {
@@ -34,24 +24,21 @@ function screenshotFor(url: string): string {
 }
 
 async function generateAiAnalysis(host: string, title: string | null, score: number, findings: ReturnType<typeof analyzeHtml>['findings']): Promise<string | null> {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return null;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 9000);
+  const config = getOpenRouterConfig();
+  if (!config) return null;
   try {
     const evidence = findings.slice(0, 10).map((f) => `${f.title}: ${f.note}`).join('\\n');
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(12_000),
       headers: {
-        Authorization: `Bearer ${key}`,
+        Authorization: `Bearer ${config.apiKey}`,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'https://ai-slop-checker.vercel.app',
         'X-Title': 'slopcheck',
       },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+        model: config.model,
         messages: [
           {
             role: 'system',
@@ -64,21 +51,19 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
       }),
     });
     if (!response.ok) return null;
-    const data = await response.json();
+    const data = await readBoundedJsonResponse(response) as { choices?: Array<{ message?: { content?: unknown } }> };
     const text = data?.choices?.[0]?.message?.content;
     return typeof text === 'string' && text.trim() ? text.trim().slice(0, 1800) : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    if (!rateLimit(`check:${clientIp(req)}`, 20)) {
-      return jsonErr('Too many checks right now. Try again in a minute.', 429);
-    }
+    const rate = await rateLimit(`check:${clientIp(req)}`, 20);
+    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
+    if (!rate.allowed) return jsonErr('Too many checks right now. Try again in a minute.', 429);
     const body = await readJson(req);
     const url = normalizeUrl(asString(body.url, 2048));
     const host = new URL(url).hostname.replace(/^www\./, '');
