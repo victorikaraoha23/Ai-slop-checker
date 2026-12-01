@@ -14,7 +14,7 @@ export function ResultView({ result, critic, busy, onShare, onReset }: {
     <section className="result" id="result">
       <div className="verdict-col">
         <span className="stamp" style={{ color: result.score >= 55 ? 'var(--pink)' : result.score >= 35 ? 'var(--warn)' : 'var(--clean)' }}>
-          {result.score >= 80 ? 'Certified slop' : result.score >= 55 ? 'Sloppy' : result.score >= 35 ? 'Suspect' : result.score >= 15 ? 'Mostly human' : 'Hand-made'}
+          {result.score >= 80 ? 'High signal' : result.score >= 55 ? 'Elevated signal' : result.score >= 35 ? 'Mixed signal' : result.score >= 15 ? 'Low signal' : 'No strong signals'}
         </span>
         <canvas className="score" id="scoreArt" />
         <h2 className="verdict">{result.verdict.label} — {result.score}/100</h2>
@@ -26,7 +26,7 @@ export function ResultView({ result, critic, busy, onShare, onReset }: {
           </div>
         ) : null}
         <ul className="roasts">{result.findings.slice(0, 5).map((f) => (
-          <li key={f.id}><b>+{f.points} · {f.category}</b>{f.roast}</li>
+          <li key={f.id}><b>{f.points > 0 ? `+${f.points}` : 'INFO'} · {f.category}</b>{f.roast}</li>
         ))}</ul>
         <p className="fix"><span>If you fix one thing</span><b>{result.fix}</b></p>
         {result.plan?.length ? <ImprovementPlan plan={result.plan} /> : null}
@@ -39,7 +39,7 @@ export function ResultView({ result, critic, busy, onShare, onReset }: {
         <div className="receipt">
           <div className="rc-head"><span>Slop receipt</span><span>{result.host}</span></div>
           <ol className="items">{result.findings.map((f) => (
-            <li key={f.id}><span>{f.title}</span><span>+{f.points}</span></li>
+            <li key={f.id}><span>{f.title}</span><span>{f.points > 0 ? `+${f.points}` : 'INFO'}</span></li>
           ))}</ol>
           <div className="total"><span>Total slop</span><span>{result.score}/100</span></div>
         </div>
