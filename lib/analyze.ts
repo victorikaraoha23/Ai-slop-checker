@@ -87,9 +87,9 @@ function detectCopy(findings: Finding[], good: GoodMark[], textLower: string, te
       id: 'copy-cliche',
       category: 'copy',
       title: 'Generic marketing phrasing',
-      points: 2,
+      points: 0,
       roast: 'A lot of familiar marketing language. Give the copy more concrete detail.',
-      note: `Found ${hits.length} distinct stock phrases. These are weak style signals, not evidence that AI wrote the page.`,
+      note: `Found ${hits.length} distinct stock phrases. This is an editorial suggestion only; phrase frequency is not a reliable AI-authorship signal and does not affect the score.`,
       evidence: examples.map((e) => ({ label: `“${e.slice(0, 90)}…”` })),
     });
   }
