@@ -267,7 +267,7 @@ function detectCopy(sig: HtmlSignals, findings: Finding[], good: GoodMark[], tex
     });
   }
 
-  const placeholderPattern = /\\blorem ipsum\\b|\\bTODO(?::|\\b)|\\bcoming soon\\b|\\breplace (?:this|me|here)\\b|\\binsert .{1,40} here\\b/i;
+  const placeholderPattern = /\blorem ipsum\b|\bTODO(?::|\b)|\bcoming soon\b|\breplace (?:this|me|here)\b|\binsert .{1,40} here\b/i;
   const placeholderMatch = placeholderPattern.exec(text.slice(0, 8000));
   if (placeholderMatch) {
     push(findings, {
@@ -281,7 +281,7 @@ function detectCopy(sig: HtmlSignals, findings: Finding[], good: GoodMark[], tex
     });
   }
 
-  const words = textLower.split(/\\s+/).filter(Boolean).length;
+  const words = textLower.split(/\s+/).filter(Boolean).length;
   if (words > 40 && hits.length < 4 && !placeholderMatch) {
     good.push({ title: 'No obvious placeholder copy', note: 'No common unfinished-content markers were found in the sampled text.' });
   }
@@ -396,7 +396,7 @@ function detectImagery(sig: HtmlSignals, findings: Finding[]) {
 
 function readTagAttributes(tag: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*(?:=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\x60]+)))?/g;
+  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(tag))) {
     const name = match[1].toLowerCase();
@@ -409,10 +409,10 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
   // Inspect document markup, not scripts, styles or comments that may contain
   // strings resembling HTML. These checks are advisory and never affect slop score.
   const visibleMarkup = sig.html
-    .replace(/<!--[\\s\\S]*?-->/g, ' ')
-    .replace(/<script\\b[\\s\\S]*?<\\/script\\s*>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style\\s*>/gi, ' ');
-  const tags = visibleMarkup.match(/<meta\\b[^>]*>/gi) ?? [];
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ');
+  const tags = visibleMarkup.match(/<meta\b[^>]*>/gi) ?? [];
   const hasUsefulDescription = tags.some((tag) => {
     const attrs = readTagAttributes(tag);
     return attrs.name?.toLowerCase() === 'description' && Boolean(attrs.content?.trim());
@@ -429,7 +429,7 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
     });
   }
 
-  const h1Count = countMatches(visibleMarkup.toLowerCase(), /<h1(?:\\s|>)/g);
+  const h1Count = countMatches(visibleMarkup.toLowerCase(), /<h1(?:\s|>)/g);
   if (h1Count === 0) {
     push(findings, {
       id: 'seo-h1',
@@ -444,8 +444,8 @@ function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[
     good.push({ title: 'Primary heading detected', note: `Found ${h1Count} H1 element(s) in the fetched HTML. Multiple H1s are not automatically an error; check that the heading hierarchy is meaningful.` });
   }
 
-  const titleMatch = visibleMarkup.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title\\s*>/i);
-  const titleText = titleMatch?.[1]?.replace(/<[^>]+>/g, '').replace(/\\s+/g, ' ').trim() ?? '';
+  const titleMatch = visibleMarkup.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+  const titleText = titleMatch?.[1]?.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() ?? '';
   if (titleText.length >= 5 && !/^(untitled|my (?:v0|next|react|vite) app|new (?:project|app))$/i.test(titleText)) {
     good.push({ title: 'Page title present', note: 'A non-empty document title was found.' });
   }
