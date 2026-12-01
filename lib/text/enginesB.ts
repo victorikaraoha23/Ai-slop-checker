@@ -63,7 +63,7 @@ export const structural: Engine = {
   kind: 'structural',
   describe: 'Counts selected formatting and rhetorical patterns; these are common human writing choices too.',
   run(text) {
-    const wordCount = (text.match(/\\S+/g) ?? []).length;
+    const wordCount = (text.match(/\S+/g) ?? []).length;
     if (wordCount < 80) return { score: 0, details: 'Needs at least 80 words.' };
     let points = 0;
     const notes: string[] = [];
