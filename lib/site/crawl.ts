@@ -32,7 +32,7 @@ export function normalizePageUrl(raw: string, base: URL): URL | null {
     if (url.hostname.toLowerCase() !== base.hostname.toLowerCase()) return null;
     if (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')) return null;
     url.hash = '';
-    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, '');
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     return url;
   } catch { return null; }
 }
@@ -69,9 +69,9 @@ function sitemapLocations(xml: string): string[] {
 function allowedByRobots(robots: string, pathname: string): boolean {
   let active = false;
   const rules: Array<{ allow: boolean; path: string }> = [];
-  for (const raw of robots.split(/\\r?\\n/)) {
+  for (const raw of robots.split(/\r?\n/)) {
     const line = raw.split('#')[0].trim();
-    const match = /^(user-agent|allow|disallow)\\s*:\\s*(.*)$/i.exec(line);
+    const match = /^(user-agent|allow|disallow)\s*:\s*(.*)$/i.exec(line);
     if (!match) continue;
     const key = match[1].toLowerCase();
     const value = match[2].trim();
@@ -105,8 +105,8 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}): P
   }
 
   const sitemapUrls = new Set<string>();
-  for (const line of robots.split(/\\r?\\n/)) {
-    const match = /^\\s*sitemap\\s*:\\s*(\\S+)/i.exec(line);
+  for (const line of robots.split(/\r?\n/)) {
+    const match = /^\s*sitemap\s*:\s*(\S+)/i.exec(line);
     if (match) sitemapUrls.add(match[1]);
   }
   sitemapUrls.add(new URL('/sitemap.xml', origin).toString());
