@@ -16,7 +16,7 @@ export const stockPhrases: Engine = {
   name: 'Stock Phrase Census',
   code: 'SP',
   kind: 'linguistic',
-  describe: 'Counts AI-favorite clichés per thousand words.',
+  describe: 'Counts a fixed list of stock phrases per thousand words; this is an editorial clue, not an authorship test.',
   run(text) {
     const w = words(text);
     const per = w.length ? 1000 / w.length : 0;
@@ -42,7 +42,7 @@ export const burstiness: Engine = {
   name: 'Burstiness Meter',
   code: 'BU',
   kind: 'statistical',
-  describe: 'Human writing varies sentence length; flat rhythm reads machine-made.',
+  describe: 'Measures sentence-length variation; the result depends heavily on genre and editing.',
   run(text) {
     const sentences = text.split(/[.!?]+/).map((s) => s.trim()).filter((s) => s.split(/\s+/).length >= 3);
     if (sentences.length < 4) return { score: 0, details: 'Needs at least 4 sentences.' };
@@ -50,7 +50,7 @@ export const burstiness: Engine = {
     const mean = lens.reduce((a, b) => a + b, 0) / lens.length;
     const variance = lens.reduce((a, b) => a + (b - mean) ** 2, 0) / lens.length;
     const cv = mean ? Math.sqrt(variance) / mean : 0;
-    // Measured behavior: human prose CV ~0.5-0.9, AI ~0.25-0.45.
+    // Descriptive statistic only. No universal human/AI threshold is established.
     const score = Math.max(0, Math.min(1, (0.62 - cv) / 0.4));
     return { score, details: `Sentence-length CV ${cv.toFixed(2)} across ${sentences.length} sentences (lower = flatter).` };
   },
@@ -60,7 +60,7 @@ export const vocabulary: Engine = {
   name: 'Vocabulary Richness',
   code: 'VO',
   kind: 'linguistic',
-  describe: 'Type-token ratio: recycled words suggest autocomplete prose.',
+  describe: 'Measures type-token ratio; strongly affected by text length, topic and vocabulary.',
   run(text) {
     const w = words(text).filter((x) => x.length > 2);
     if (w.length < 60) return { score: 0, details: 'Needs at least ~60 words.' };
@@ -74,7 +74,7 @@ export const repetition: Engine = {
   name: 'Echo Detector',
   code: 'EC',
   kind: 'structural',
-  describe: 'Flags repeated n-grams and mirrored sentence openers.',
+  describe: 'Counts repeated four-word sequences and sentence openers; repetition can be intentional.',
   run(text) {
     const w = words(text);
     if (w.length < 80) return { score: 0, details: 'Needs at least ~80 words.' };
