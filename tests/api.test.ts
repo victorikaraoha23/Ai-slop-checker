@@ -51,6 +51,12 @@ async function main() {
     check('custom h1-prefixed element is not counted as H1', customElement.findings.some((f) => f.id === 'seo-h1'));
     const singleQuotedMeta = analyzeHtml('<html><head><meta content="A useful summary" name=\'description\'></head><body><h1>Heading</h1></body></html>');
     check('single-quoted meta description is recognized', !singleQuotedMeta.findings.some((f) => f.id === 'seo-desc'));
+    const malformed = analyzeHtml('<!doctype html><title>Malformed &amp; useful</title><meta name=description content=\'A useful summary\'><body><h1 class=hero>Visible &amp; clear</h1><script>document.write("<h1>Fake</h1>")</script><!-- <h1>comment</h1> --></body>');
+    check('HTML5 parser recovers malformed markup and entities', !malformed.findings.some((f) => f.id === 'seo-desc' || f.id === 'seo-h1'));
+    const hiddenHeading = analyzeHtml('<html><head><meta name="description" content="Summary"></head><body><h1 hidden>Invisible</h1><h1 aria-hidden="true">Also hidden</h1><h1 style="display:none">Hidden by style</h1></body></html>');
+    check('hidden H1 elements do not satisfy visible heading check', hiddenHeading.findings.some((f) => f.id === 'seo-h1'));
+    const fakeMarkup = analyzeHtml('<html><head><script>const sample = "<meta name=description content=\'fake\'>";</script></head><body><h1>Real heading</h1></body></html>');
+    check('markup-like strings in scripts are ignored', fakeMarkup.findings.some((f) => f.id === 'seo-desc') && !fakeMarkup.findings.some((f) => f.id === 'seo-h1'));
     check('SEO advisory findings do not inflate slop score', example.findings.every((f) => f.points === 0));
     const modernDesign = analyzeHtml('<html><head><title>Product</title><meta name="description" content="A useful product summary"></head><body><main class="flex grid rounded-2xl bg-gradient-to-r from-indigo-500 to-cyan-500"><h1>Product for teams</h1><p>Built with Next.js, Tailwind and Geist.</p><button>Get started</button></main></body></html>');
     check('popular frameworks and visual styles are not scored as slop', modernDesign.findings.length === 0);
