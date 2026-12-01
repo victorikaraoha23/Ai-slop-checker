@@ -19,6 +19,7 @@ export const stockPhrases: Engine = {
   describe: 'Counts a fixed list of stock phrases per thousand words; this is an editorial clue, not an authorship test.',
   run(text) {
     const w = words(text);
+    if (w.length < 40) return { score: 0, details: 'Needs at least 40 words.' };
     const per = w.length ? 1000 / w.length : 0;
     let hits = 0;
     const found: string[] = [];
