@@ -44,14 +44,14 @@ export function recommendations(findings: Finding[], limit = 6): Recommendation[
 
 /** Per-engine writing tips for the text/document labs. */
 const ENGINE_TIPS: Record<string, string> = {
-  SP: 'Cut stock phrases (delve, seamless, unlock). Replace each with the plain, specific word.',
-  BU: 'Vary sentence length — drop a 4-word sentence between long ones to break the metronome.',
-  VO: 'Stop reusing the same nouns; name concrete things instead of "solution / platform / approach".',
-  EC: 'Rewrite repeated openers (starting three sentences with "The…"). Merge duplicated n-grams.',
-  RU: 'Let one paragraph read plainly and another get technical — flattening registers is the tell.',
-  PX: 'Swap filler ("various", "numerous", "it is important to note") for specifics.',
-  SA: 'Break up the listicles, em-dash chains and "furthermore / in conclusion" scaffolding.',
-  SE: 'Add a real opinion or caveat somewhere — uniformly positive prose reads machine-made.',
+  SP: 'If the wording feels generic, replace it with concrete details that fit your audience and brand voice.',
+  BU: 'Review sentence rhythm for readability; do not vary sentence length mechanically.',
+  VO: 'Use precise terminology where it improves clarity; some repetition is useful for consistency.',
+  EC: 'Check repeated phrases for accidental duplication; preserve repetition when it is intentional or clarifying.',
+  RU: 'Match reading level and terminology to the intended audience; consistency is not evidence of AI writing.',
+  PX: 'Remove filler only when it obscures meaning; common words are normal and necessary.',
+  SA: 'Use lists, punctuation and transitions when they help readers navigate the content.',
+  SE: 'Check whether the tone is appropriate for the subject; sentiment uniformity alone is not a quality defect.',
 };
 
 export function engineTip(code: string): string {
