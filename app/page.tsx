@@ -62,7 +62,7 @@ export default function HomePage() {
       const rep = d.data;
       rep.site.builders.forEach((b: { builder: string }) => trace(b.builder.toLowerCase(), true));
       rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
-      trace(`design slop ${rep.design.score}/100`, rep.design.score >= 35);
+      trace(`observable issues ${rep.design.score}/100`, rep.design.score >= 35);
       setSiteReport(rep);
       setPreview(`https://image.thum.io/get/width/1200/crop/900/noanimate/${encodeURIComponent(url)}`);
       setBusy(false);
@@ -79,7 +79,7 @@ export default function HomePage() {
     try {
       const rep = await analyzeImageFile(file);
       rep.findings.slice(0, 6).forEach((f) => trace(f.title.toLowerCase().slice(0, 32), true));
-      trace(`total slop ${rep.score}/100`, rep.score >= 35);
+      trace(`observable issues ${rep.score}/100`, rep.score >= 35);
       setResult({ host: file.name.replace(/\.[^.]+$/, '') || 'screenshot', findings: rep.findings, goodMarks: rep.goodMarks, score: rep.score, verdict: rep.verdict, screenshotUrl: obj, pageTitle: null, checkedAt: new Date().toISOString(), fix: rep.fix, plan: recommendations(rep.findings) });
       setBusy(false);
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : 'Could not read image.'); }
@@ -150,7 +150,7 @@ export default function HomePage() {
   }
   async function shareReceipt(data: ReceiptData | null) {
     if (!data) { flash('Run a scan first, then share the receipt.'); return; }
-    const t = `Slop score ${data.score}/100 on ${data.host} — slopcheck.`;
+    const t = `Observable issue score ${data.score}/100 on ${data.host} — slopcheck.`;
     const text = `${t} ${window.location.href}`;
     let png: Blob | null = null;
     try {
@@ -264,7 +264,7 @@ export default function HomePage() {
                   {siteReport.site.builders.map((b) => <li key={b.builder}><span>{b.builder} marker ({b.confidence})</span><span>INFO</span></li>)}
                   {siteReport.design.findings.map((f) => <li key={f.id}><span>{f.title}</span><span>{f.points > 0 ? `+${f.points}` : 'INFO'}</span></li>)}
                 </ol>
-                <div className="total"><span>Total slop</span><span>{siteReport.design.score}/100</span></div>
+                <div className="total"><span>Observable issue score</span><span>{siteReport.design.score}/100</span></div>
               </div>
               <p className="fine">Builder fingerprints use markers verified on live deployments. Style signals alone are never used as builder evidence. Text methods ported from SlopTotal research (MIT).</p>
             </div>
