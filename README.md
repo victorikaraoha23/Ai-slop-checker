@@ -19,7 +19,7 @@ The current website analysis is not a whole-site crawler. Sitemap discovery, mul
 
 ## Analysis limitations
 
-The text classifier combines weighted heuristic signals. Website analysis combines HTML/design heuristics with a separate builder-fingerprint check. An optional OpenRouter call can provide a second opinion for website findings.
+The text analyzer is an experimental, weighted heuristic index. Its phrase, rhythm, vocabulary, repetition, readability, common-word, structure, and sentiment checks are descriptive style measurements—not a validated AI-authorship classifier. Scores are not probabilities, and confidence is deliberately reported as low until the system is calibrated against a representative, independently labelled dataset. Website analysis reports observable content and HTML-quality issues separately from builder fingerprints. An optional OpenRouter call can provide a second opinion for website findings.
 
 These signals support human review; they do not prove who wrote content or establish that a website is good or bad. AI-detection methods can produce false positives and false negatives. A score alone cannot establish authorship.
 
