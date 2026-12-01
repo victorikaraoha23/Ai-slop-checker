@@ -32,8 +32,8 @@ export const stockPhrases: Engine = {
     return {
       score,
       details: hits === 0
-        ? 'No stock AI phrases found.'
-        : `${hits} stock phrase(s) (${density.toFixed(1)}/1k words): ${found.join(', ')}`,
+        ? 'No phrases from the fixed stock-marketing list were found.'
+        : `${hits} stock-marketing phrase(s) (${density.toFixed(1)}/1k words): ${found.join(', ')}`,
     };
   },
 };
