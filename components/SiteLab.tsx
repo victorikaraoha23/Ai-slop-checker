@@ -65,7 +65,7 @@ export function SiteReport({ report }: { report: SiteReport }) {
       ) : null}
       {report.design.findings.length ? (
         <ol className="ev">{report.design.findings.slice(0, 8).map((f) => (
-          <li key={f.id}><h4>{f.title} +{f.points}</h4><p>{f.note}</p></li>
+          <li key={f.id}><h4>{f.title} {f.points > 0 ? `+${f.points}` : '· INFO'}</h4><p>{f.note}</p></li>
         ))}</ol>
       ) : <p className="fine">No design fingerprints. Suspiciously tasteful.</p>}
       {report.plan ? <ImprovementPlan plan={report.plan} /> : null}
