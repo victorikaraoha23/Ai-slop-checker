@@ -69,7 +69,7 @@ export function detectBuilders(html: string, headers: Record<string, string>): B
       hits.push({
         builder: b.name,
         confidence: 'confirmed',
-        evidence: strongHits.map((_, i) => b.evidence[i]).filter(Boolean),
+        evidence: [...strongHits.map((re) => `Strong marker: ${re.source}`), ...weakHits.map((re) => `Supporting marker: ${re.source}`)],
       });
     } else if (weakHits.length === 1 && !hits.some((h) => h.builder === b.name)) {
       hits.push({ builder: b.name, confidence: 'possible', evidence: ['single weak marker'] });
