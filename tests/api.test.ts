@@ -55,6 +55,8 @@ async function main() {
     check('HTML5 parser recovers malformed markup and entities', !malformed.findings.some((f) => f.id === 'seo-desc' || f.id === 'seo-h1'));
     const hiddenHeading = analyzeHtml('<html><head><meta name="description" content="Summary"></head><body><h1 hidden>Invisible</h1><h1 aria-hidden="true">Also hidden</h1><h1 style="display:none">Hidden by style</h1></body></html>');
     check('hidden H1 elements do not satisfy visible heading check', hiddenHeading.findings.some((f) => f.id === 'seo-h1'));
+    const ancestorHidden = analyzeHtml('<html><head><meta name="description" content="Summary"></head><body><section aria-hidden="true"><h1>Hidden ancestor heading</h1></section></body></html>');
+    check('H1 inside a hidden ancestor is not counted', ancestorHidden.findings.some((f) => f.id === 'seo-h1'));
     const fakeMarkup = analyzeHtml('<html><head><script>const sample = "<meta name=description content=\'fake\'>";</script></head><body><h1>Real heading</h1></body></html>');
     check('markup-like strings in scripts are ignored', fakeMarkup.findings.some((f) => f.id === 'seo-desc') && !fakeMarkup.findings.some((f) => f.id === 'seo-h1'));
     check('SEO advisory findings do not inflate slop score', example.findings.every((f) => f.points === 0));
