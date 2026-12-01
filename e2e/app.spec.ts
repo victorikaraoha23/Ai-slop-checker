@@ -60,7 +60,7 @@ test.describe('slopcheck forensic lab', () => {
       name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(buf),
     });
     await expect(page.locator('#result .verdict')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('.log')).toContainText('total slop');
+    await expect(page.locator('.log')).toContainText('observable issues');
   });
 
   test('Document tab: txt upload runs engines', async ({ page }) => {
