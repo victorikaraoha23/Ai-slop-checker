@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
 
     const text = asString(body.text, MAX_TEXT);
     if (text.trim().length < 50) {
-      return jsonErr('Paste at least ~50 characters for a reliable read.');
+      return jsonErr('Paste at least ~50 characters for a more useful heuristic review.');
     }
     const mode = body.mode === 'quick' ? 'quick' : 'full';
     if (mode === 'quick') {
