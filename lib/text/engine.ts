@@ -20,9 +20,9 @@ export interface TextAnalysis {
 }
 
 export function engineLabel(score: number): string {
-  if (score < 0.4) return 'clean';
-  if (score < 0.65) return 'suspicious';
-  return 'slop';
+  if (score < 0.4) return 'low-signal';
+  if (score < 0.65) return 'mixed-signal';
+  return 'high-signal';
 }
 
 export interface Engine {
