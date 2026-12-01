@@ -28,8 +28,6 @@ const CLICHE_PHRASES: Array<[RegExp, string]> = [
   [/\bpowerful yet (simple|easy)/i, 'powerful-yet-simple'],
 ];
 
-const AI_TELL_EMOJIS = ['🚀','✨','🌟','💡','🎯','🔥','⚡','🤖','💪','🌈','👋','🎉'];
-
 function countMatches(hay: string, re: RegExp): number {
   const m = hay.match(re);
   return m ? m.length : 0;
@@ -179,24 +177,20 @@ export function scoreFindings(findings: Finding[]): number {
 }
 
 export function verdictFor(score: number): Verdict {
-  if (score >= 75) return { score, label: 'Certified slop', summary: 'Peak machine-made. A museum piece of generator defaults.' };
-  if (score >= 55) return { score, label: 'Sloppy with confidence', summary: 'Strong robot accent. A human was present but outvoted.' };
-  if (score >= 35) return { score, label: 'Mildly slopped', summary: 'Some generator habits showing. Salvageable with taste.' };
-  if (score >= 15) return { score, label: 'Mostly human', summary: 'A few suspicious tics, but a pulse is detectable.' };
-  return { score, label: 'Suspiciously hand-made', summary: 'Barely any generator fingerprints. Did a human do this? Show-off.' };
+  if (score >= 75) return { score, label: 'Many observable content issues', summary: 'Several concrete content-quality problems were detected. This is not proof of AI authorship.' };
+  if (score >= 55) return { score, label: 'Elevated content-quality concerns', summary: 'Multiple observable issues deserve review; the score does not identify who or what wrote the content.' };
+  if (score >= 35) return { score, label: 'Some content-quality concerns', summary: 'A few observable patterns may benefit from editorial review.' };
+  if (score >= 15) return { score, label: 'Limited content-quality concerns', summary: 'Only a small number of observable issues were detected.' };
+  return { score, label: 'No strong slop signals', summary: 'Few or no measurable content-quality issues were detected. This does not establish human authorship.' };
 }
 
 export function fixSuggestion(findings: Finding[]): string {
-  if (!findings.length) return 'Keep doing whatever delightfully unhinged thing you are doing.';
-  const top = [...findings].sort((a, b) => b.points - a.points)[0];
+  const scored = findings.filter((finding) => finding.points > 0);
+  if (!scored.length) return 'No scored content-quality issue needs fixing. Review any zero-point SEO notes separately.';
+  const top = [...scored].sort((a, b) => b.points - a.points)[0];
   const map: Record<string, string> = {
-    'framework-next': 'delete the starter README energy -- ship one opinionated section.',
-    'framework-tailwind': 'lock one radius, one shadow, one palette -- then delete the rest.',
-    'color-gradient': 'kill the purple fog and pick a color that means something.',
-    'copy-cliche': 'rewrite the hero without delve, unlock, or seamless. Banned words jar.',
-    'layout-hero': 'break the badge-headline-buttons script. Left-align something.',
-    'layout-round': 'pick one corner radius and commit like an adult.',
-    'type-shout': 'unbold two headings and let size do the talking.',
+    'copy-cliche': 'Replace broad marketing language with specific, verifiable product details.',
+    'copy-placeholder': 'Replace or remove the unfinished placeholder content.',
   };
-  return map[top.id] ?? `fix the worst offender first: ${top.title.toLowerCase()}.`;
+  return map[top.id] ?? `Review the highest-impact issue first: ${top.title.toLowerCase()}.`;
 }
