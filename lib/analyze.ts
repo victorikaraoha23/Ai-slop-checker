@@ -51,12 +51,10 @@ export function analyzeHtml(rawHtml: string, pageText?: string): { findings: Fin
   const goodMarks: GoodMark[] = [];
   const sig: HtmlSignals = { html, lower, text };
 
-  detectFramework(sig, findings);
-  detectTypography(sig, findings, goodMarks);
-  detectColor(sig, findings);
+  // Only observable content defects and page-structure checks contribute findings.
+  // Framework, font, color, gradient, radius, icon and layout preferences are not
+  // reliable evidence of AI generation or poor design, so they are not scored.
   detectCopy(sig, findings, goodMarks, textLower, text);
-  detectLayout(sig, findings);
-  detectImagery(sig, findings);
   detectSeoHygiene(sig, findings, goodMarks);
 
   return { findings, goodMarks };
@@ -71,7 +69,8 @@ function stripTags(html: string): string {
 }
 
 function push(findings: Finding[], f: Finding) {
-  if (f.points > 0) findings.push(f);
+  // Zero-point findings are informational quality checks, not AI-slop evidence.
+  if (f.points >= 0) findings.push(f);
 }
 
 function detectFramework(sig: HtmlSignals, findings: Finding[]) {
@@ -253,64 +252,38 @@ function detectCopy(sig: HtmlSignals, findings: Finding[], good: GoodMark[], tex
       if (examples.length < 3) examples.push(snippetAround(text, m.index));
     }
   }
+
+  // Cliches are weak editorial signals. They are never proof of AI authorship,
+  // and a single phrase is not worth reporting.
   if (hits.length >= 4) {
     push(findings, {
       id: 'copy-cliche',
       category: 'copy',
-      title: 'Robot vocabulary parade',
-      points: 9,
-      roast: 'Delve, unlock, supercharge, seamless. Bingo card full, meaning empty.',
-      note: `Found ${hits.length} AI-favorite phrases: ${hits.slice(0, 6).join(', ')}.`,
-      evidence: examples.map((e) => ({ label: `\u201c${e.slice(0, 90)}...\u201d` })),
-    });
-  } else if (hits.length >= 2) {
-    push(findings, {
-      id: 'copy-cliche-lite',
-      category: 'copy',
-      title: 'Copy smells of autocomplete',
-      points: 6,
-      roast: 'The copy was clearly finished by a very confident intern named GPT.',
-      note: `Cliche count: ${hits.join(', ')}.`,
-      evidence: examples.map((e) => ({ label: `\u201c${e.slice(0, 90)}...\u201d` })),
-    });
-  } else if (hits.length === 1) {
-    push(findings, {
-      id: 'copy-cliche-one',
-      category: 'copy',
-      title: 'One suspicious phrase',
-      points: 3,
-      roast: `\u201c${hits[0]}\u201d -- the LLM’s fingerprint on the murder weapon.`,
-      note: `Single cliche spotted: ${hits[0]}.`,
-      evidence: examples.map((e) => ({ label: `\u201c${e.slice(0, 90)}...\u201d` })),
+      title: 'Generic marketing phrasing',
+      points: 2,
+      roast: 'A lot of familiar marketing language. Give the copy more concrete detail.',
+      note: `Found ${hits.length} distinct stock phrases. These are weak style signals, not evidence that AI wrote the page.`,
+      evidence: examples.map((e) => ({ label: `“${e.slice(0, 90)}…”` })),
     });
   }
-  const emojiHits = AI_TELL_EMOJIS.filter((e) => text.includes(e));
-  if (emojiHits.length >= 2) {
-    push(findings, {
-      id: 'copy-emoji',
-      category: 'copy',
-      title: 'Emoji seasoning overload',
-      points: 5,
-      roast: 'Rockets and sparkles do not make it innovative. They make it a group chat.',
-      note: `Marketing emojis in body copy: ${emojiHits.join(' ')}.`,
-      evidence: [{ label: `emojis: ${emojiHits.join(' ')}` }],
-    });
-  }
-  const lorem = /lorem ipsum|todo|coming soon|replace (this|me|here)|insert .* here|\[.*\]/i.test(text.slice(0, 4000));
-  if (lorem) {
+
+  const placeholderPattern = /\\blorem ipsum\\b|\\bTODO(?::|\\b)|\\bcoming soon\\b|\\breplace (?:this|me|here)\\b|\\binsert .{1,40} here\\b/i;
+  const placeholderMatch = placeholderPattern.exec(text.slice(0, 8000));
+  if (placeholderMatch) {
     push(findings, {
       id: 'copy-placeholder',
       category: 'copy',
-      title: 'Placeholder left on stage',
-      points: 6,
-      roast: 'Lorem ipsum walked in and nobody escorted it out.',
-      note: 'Placeholder or TODO-style copy found near the top of the page.',
-      evidence: [{ label: 'placeholder / lorem-style copy' }],
+      title: 'Unfinished placeholder content',
+      points: 8,
+      roast: 'This looks like draft content that was never replaced.',
+      note: 'A recognizable placeholder or TODO appears in the visible page text.',
+      evidence: [{ label: snippetAround(text, placeholderMatch.index, 55) }],
     });
   }
-  const words = textLower.split(/\s+/).filter(Boolean).length;
-  if (words > 40 && hits.length === 0) {
-    good.push({ title: 'Copy dodges the cliches', note: 'No classic AI buzzwords in the sampled copy.' });
+
+  const words = textLower.split(/\\s+/).filter(Boolean).length;
+  if (words > 40 && hits.length < 4 && !placeholderMatch) {
+    good.push({ title: 'No obvious placeholder copy', note: 'No common unfinished-content markers were found in the sampled text.' });
   }
 }
 
@@ -421,50 +394,60 @@ function detectImagery(sig: HtmlSignals, findings: Finding[]) {
   }
 }
 
+function readTagAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*(?:=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\x60]+)))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(tag))) {
+    const name = match[1].toLowerCase();
+    if (name !== 'meta' && !(name in attrs)) attrs[name] = match[2] ?? match[3] ?? match[4] ?? '';
+  }
+  return attrs;
+}
+
 function detectSeoHygiene(sig: HtmlSignals, findings: Finding[], good: GoodMark[]) {
-  const { html, lower } = sig;
-  const hasMetaDescription = /<meta\b[^>]*\bname\s*=\s*(?:"description"|'description'|description(?:\s|\/>|>))/i.test(html);
-  if (!hasMetaDescription) {
+  // Inspect document markup, not scripts, styles or comments that may contain
+  // strings resembling HTML. These checks are advisory and never affect slop score.
+  const visibleMarkup = sig.html
+    .replace(/<!--[\\s\\S]*?-->/g, ' ')
+    .replace(/<script\\b[\\s\\S]*?<\\/script\\s*>/gi, ' ')
+    .replace(/<style\\b[\\s\\S]*?<\\/style\\s*>/gi, ' ');
+  const tags = visibleMarkup.match(/<meta\\b[^>]*>/gi) ?? [];
+  const hasUsefulDescription = tags.some((tag) => {
+    const attrs = readTagAttributes(tag);
+    return attrs.name?.toLowerCase() === 'description' && Boolean(attrs.content?.trim());
+  });
+  if (!hasUsefulDescription) {
     push(findings, {
       id: 'seo-desc',
       category: 'layout',
-      title: 'Meta description MIA',
-      points: 3,
-      roast: 'No meta description. The robots wrote the site but skipped the paperwork.',
-      note: 'Missing meta description tag.',
-      evidence: [{ label: 'no meta[name=description]' }],
+      title: 'SEO: Add a page description',
+      points: 0,
+      roast: 'Search snippets could use a deliberate summary.',
+      note: 'No non-empty meta description was found in the fetched HTML. Search engines may generate their own snippet; this is an optimization opportunity, not a ranking penalty.',
+      evidence: [{ label: 'No non-empty meta[name="description"] in fetched markup' }],
     });
   }
-  // Match an actual H1 start tag, including attributes, but not <h1-widget>.
-  const h1Count = countMatches(lower, /<h1(?:\s|>)/g);
+
+  const h1Count = countMatches(visibleMarkup.toLowerCase(), /<h1(?:\\s|>)/g);
   if (h1Count === 0) {
     push(findings, {
       id: 'seo-h1',
       category: 'layout',
-      title: 'No H1, no spine',
-      points: 3,
-      roast: 'Zero H1s. The page has no headline and no backbone.',
-      note: 'No H1 element found.',
-      evidence: [{ label: '0 <h1> elements' }],
+      title: 'SEO: No primary H1 detected',
+      points: 0,
+      roast: 'Give the main page topic a clear, visible heading.',
+      note: 'No H1 start tag was found in the fetched HTML. Client-rendered content may not be present in this server response, so verify the rendered page before treating this as a confirmed issue.',
+      evidence: [{ label: 'No <h1> element in fetched HTML' }],
     });
-  } else if (h1Count === 1) {
-    good.push({ title: 'Clean heading spine', note: 'Exactly one H1 -- the page knows what it is about.' });
+  } else {
+    good.push({ title: 'Primary heading detected', note: `Found ${h1Count} H1 element(s) in the fetched HTML. Multiple H1s are not automatically an error; check that the heading hierarchy is meaningful.` });
   }
-  const imgs = countMatches(lower, /<img/g);
-  const altImgs = countMatches(lower, /<img[^>]*alt="[^"]+"/g);
-  if (imgs >= 3 && altImgs < imgs / 2) {
-    push(findings, {
-      id: 'seo-alt',
-      category: 'imagery',
-      title: 'Alt text ghost town',
-      points: 3,
-      roast: 'Images with no alt text. Accessible to nobody, mysterious to all.',
-      note: `${altImgs} of ${imgs} images carry meaningful alt text.`,
-      evidence: [{ label: `${altImgs}/${imgs} images with alt` }],
-    });
-  }
-  if (/<title>[^<]{10,80}<\/title>/i.test(html) && !/(untitled|my (v0|next|react|vite) app|new (project|app))/i.test(html)) {
-    good.push({ title: 'Real title tag', note: 'A deliberate <title> that is not a starter default.' });
+
+  const titleMatch = visibleMarkup.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title\\s*>/i);
+  const titleText = titleMatch?.[1]?.replace(/<[^>]+>/g, '').replace(/\\s+/g, ' ').trim() ?? '';
+  if (titleText.length >= 5 && !/^(untitled|my (?:v0|next|react|vite) app|new (?:project|app))$/i.test(titleText)) {
+    good.push({ title: 'Page title present', note: 'A non-empty document title was found.' });
   }
 }
 
