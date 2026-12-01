@@ -125,6 +125,6 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 
 - HTML structure checks use the WHATWG-compatible parse5 HTML5 parser rather than regular-expression tag matching.
 - SEO metadata is inspected in the parsed document head; heading checks inspect visible H1 elements in the parsed body.
-- Script/style/template contents, HTML comments, hidden elements, and malformed-but-recoverable markup are handled as document structure rather than raw text patterns.
+- Script/style/template contents, HTML comments, hidden elements (including hidden ancestor containers), and malformed-but-recoverable markup are handled as document structure rather than raw text patterns.
 - Website copy extraction uses parsed visible text and excludes navigation/footer/aside regions from the text-style analysis sample.
 - These checks inspect the fetched HTML response. They do not replace browser rendering; JavaScript-only content still requires the planned isolated rendered-page inspection.
