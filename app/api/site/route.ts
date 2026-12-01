@@ -4,6 +4,7 @@ import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml } from '@/lib/analyze';
 import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
+import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
 import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString, readBoundedJsonResponse } from '@/lib/api';
 
@@ -11,15 +12,7 @@ export const maxDuration = 30;
 
 
 function mainContent(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
-    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 20_000);
+  return extractVisibleText(html, { excludeNavigation: true, maxLength: 20_000 });
 }
 
 async function generateAiAnalysis(host: string, score: number, findings: ReturnType<typeof analyzeHtml>['findings'], text: ReturnType<typeof analyzeText> | null): Promise<string | null> {
