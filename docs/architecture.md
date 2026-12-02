@@ -139,4 +139,15 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 - Robots.txt Allow/Disallow rules are honored for the `slopcheck` user agent. If robots.txt cannot be checked (other than a confirmed 404/410), crawling stops conservatively.
 - Defaults: 30 pages, depth 3, concurrency 3. Hard ceilings: 50 pages, depth 5, concurrency 4. Fetches retain the existing 600 KB and 15-second bounds.
 - Results include discovered/scanned/failed/skipped counts, coverage, sitemap sources, robots availability, applied limits, and queue completion.
-- This step adds and tests the crawler service only. The existing /api/site route is still a single-page scan until the integration step; no persistence or background job is claimed.
+- The crawler service is integrated into /api/site by Phase 2, Step 5 (see section 15). The route still uses a deliberately small synchronous crawl budget; durable background jobs and persistence are not yet implemented.
+
+
+## 15. Bounded whole-site scan integration (Phase 2, Step 5)
+
+- /api/site now invokes the same-host crawler and analyzes each successfully fetched page with the existing deterministic HTML/content analyzers.
+- The synchronous route is deliberately capped at 6 pages, depth 2, concurrency 3, two sitemap documents, an 18-second total crawl budget, and a 4-second per-request budget. The route's AI summary is separately capped at 6 seconds.
+- DNS resolution and the HTTP request share one per-fetch deadline. Redirects remain independently validated and pinned to a vetted public address.
+- Page findings are deduplicated by detector ID. A repeated issue increases the reported affected-page count and sample URLs, not the score; the same defect is not counted once per page.
+- The report includes discovered/scanned/failed/skipped counts, coverage, robots status, queue completion, and per-page status. It never returns fetched HTML to the browser.
+- If no page can be safely scanned, the endpoint returns a clear error instead of presenting an empty scan as a clean result.
+- The first version uses a small synchronous sample to fit the existing Vercel route budget. It is not a substitute for the planned durable background-job workflow; large sites, long crawls, JavaScript-rendered content, and persistent scan history remain out of scope until those capabilities are implemented.

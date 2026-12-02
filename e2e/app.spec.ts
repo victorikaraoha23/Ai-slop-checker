@@ -73,6 +73,65 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.locator('.gauge-num b')).toBeVisible({ timeout: 20000 });
   });
 
+  test('Site tab: multi-page report shows crawl coverage and finding prevalence', async ({ page }) => {
+    await page.route('**/api/site', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          data: {
+            host: 'example.com',
+            url: 'https://example.com/',
+            site: { builders: [], verdict: 'No known builder markers detected.' },
+            design: {
+              score: 8,
+              findings: [{
+                id: 'copy-placeholder',
+                category: 'copy',
+                title: 'Unfinished placeholder content',
+                points: 8,
+                roast: 'Draft content remains.',
+                note: 'A TODO marker appears in visible page text.',
+                evidence: [{ label: 'TODO: replace this' }],
+                affectedPages: 2,
+                sampleUrls: ['https://example.com/', 'https://example.com/about'],
+              }],
+              goodMarks: [],
+            },
+            text: null,
+            aiAnalysis: null,
+            plan: [],
+            crawl: {
+              discovered: 3,
+              scanned: 2,
+              failed: 0,
+              skipped: 0,
+              coverage: 67,
+              complete: false,
+              robotsTxt: 'found',
+              limits: { maxPages: 6, maxDepth: 2, concurrency: 3 },
+              pages: [
+                { url: 'https://example.com/', depth: 0, status: 'scanned', title: 'Home' },
+                { url: 'https://example.com/about', depth: 1, status: 'scanned', title: 'About' },
+              ],
+            },
+            checkedAt: '2026-12-02T00:00:00.000Z',
+          },
+        }),
+      });
+    });
+    await page.goto('/');
+    await page.getByRole('tab', { name: 'Site URL' }).click();
+    await page.getByPlaceholder('yourwebsite.com').fill('https://example.com');
+    await page.getByRole('button', { name: /Scan site/ }).click();
+    await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible();
+    await expect(page.getByText(/2 of 3 discovered pages scanned/)).toBeVisible();
+    await expect(page.locator('.report .ev h4')).toContainText('2/2 pages');
+    await expect(page.getByText('https://example.com/about', { exact: true })).toBeVisible();
+    await expect(page.getByText(/remaining pages were not audited/)).toBeVisible();
+  });
+
   test('Site tab: invalid URL shows error, private blocked', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Scan site/ }).click();

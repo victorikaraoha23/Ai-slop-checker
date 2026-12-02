@@ -120,7 +120,7 @@ export default function HomePage() {
     }
     if (siteReport) {
       const builderLines = siteReport.site.builders.map((b) => ({ title: `${b.builder} builder marker`, points: 0 }));
-      const findingLines = siteReport.design.findings.map((f) => ({ title: f.title, points: f.points }));
+      const findingLines = siteReport.design.findings.map((f) => ({ title: f.title + (f.affectedPages > 1 ? ' (' + f.affectedPages + '/' + (siteReport.crawl?.scanned ?? 1) + ' pages)' : ''), points: f.points }));
       return {
         host: siteReport.host, score: siteReport.design.score,
         verdict: verdictFor(siteReport.design.score), kind: 'site',
@@ -271,7 +271,11 @@ export default function HomePage() {
             <div className="report">
               <h3 className="report-h">The evidence</h3>
               <ol className="ev">{siteReport.design.findings.map((f) => (
-                <li key={f.id}><h4>{f.title}</h4><p>{f.note}</p></li>
+                <li key={f.id}>
+                  <h4>{f.title} · {f.affectedPages}/{siteReport.crawl?.scanned ?? 1} pages</h4>
+                  <p>{f.note}</p>
+                  {f.sampleUrls.length ? <p className="fine">Examples: {f.sampleUrls.join(' · ')}</p> : null}
+                </li>
               ))}</ol>
               {siteReport.plan?.length ? <ImprovementPlan plan={siteReport.plan} /> : null}
             </div>

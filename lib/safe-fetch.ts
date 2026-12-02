@@ -59,7 +59,7 @@ export function isBlockedIpAddress(ip: string): boolean {
     (w[0] === 0x3fff && (w[1] & 0xf000) === 0);
 }
 
-async function resolvePublicAddress(hostname: string): Promise<{ address: string; family: number }> {
+async function resolvePublicAddress(hostname: string, timeoutMs = 5000): Promise<{ address: string; family: number }> {
   const host = hostname.replace(/^\[|\]$/g, '');
   const literalFamily = isIP(host);
   if (literalFamily) {
@@ -72,7 +72,7 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
     answers = await Promise.race([
       lookup(host, { all: true, verbatim: true }) as unknown as Promise<Array<{ address: string; family: number }>>,
       new Promise<never>((_, reject) => {
-        dnsTimer = setTimeout(() => reject(new Error('DNS lookup timed out.')), 5000);
+        dnsTimer = setTimeout(() => reject(new Error('DNS lookup timed out.')), Math.max(1, timeoutMs));
       }),
     ]);
   } finally {
@@ -84,7 +84,7 @@ async function resolvePublicAddress(hostname: string): Promise<{ address: string
   return { address: answers[0].address, family: answers[0].family };
 }
 
-function requestOnce(url: URL, pinned: { address: string; family: number }): Promise<{ status: number; headers: import('node:http').IncomingHttpHeaders; body: Buffer }> {
+function requestOnce(url: URL, pinned: { address: string; family: number }, timeoutMs = TIMEOUT_MS): Promise<{ status: number; headers: import('node:http').IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
     // Node may ask custom DNS lookup functions for either one address or
@@ -131,15 +131,29 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
       res.on('error', reject);
     });
-    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error('The website request timed out.')));
-    req.on('error', reject);
+    // setTimeout is an idle-socket timeout; also enforce an absolute deadline
+    // so a server cannot keep a scan alive by slowly streaming response bytes.
+    const absoluteTimer = setTimeout(
+      () => req.destroy(new Error('The website request timed out.')),
+      Math.max(1, timeoutMs),
+    );
+    req.on('close', () => clearTimeout(absoluteTimer));
+    req.setTimeout(Math.max(1, timeoutMs), () => req.destroy(new Error('The website request timed out.')));
+    req.on('error', (error) => {
+      clearTimeout(absoluteTimer);
+      reject(error);
+    });
     req.end();
   });
 }
 
 /** Fetch a public website page while pinning each validated DNS result to the socket. */
-export async function safeFetchPage(input: string, options: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean } = {}): Promise<{ url: string; html: string; headers: Record<string, string> }> {
+export async function safeFetchPage(input: string, options: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean; timeoutMs?: number } = {}): Promise<{ url: string; html: string; headers: Record<string, string> }> {
   let current = new URL(input);
+  const timeoutMs = Number.isFinite(options.timeoutMs)
+    ? Math.max(1, Math.min(TIMEOUT_MS, Math.floor(options.timeoutMs as number)))
+    : TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password) {
       throw new Error('Only public http(s) website URLs are supported.');
@@ -153,8 +167,12 @@ export async function safeFetchPage(input: string, options: { allowNonHtml?: boo
     if (options.allowUrl && !options.allowUrl(current)) {
       throw new Error('The redirect destination is disallowed by robots.txt.');
     }
-    const pinned = await resolvePublicAddress(current.hostname);
-    const response = await requestOnce(current, pinned);
+    const remainingBeforeDns = deadline - Date.now();
+    if (remainingBeforeDns <= 0) throw new Error('The website request timed out.');
+    const pinned = await resolvePublicAddress(current.hostname, remainingBeforeDns);
+    const remainingBeforeRequest = deadline - Date.now();
+    if (remainingBeforeRequest <= 0) throw new Error('The website request timed out.');
+    const response = await requestOnce(current, pinned, remainingBeforeRequest);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.location;
       if (!location) throw new Error('The website returned an invalid redirect.');

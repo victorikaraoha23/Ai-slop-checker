@@ -1,10 +1,23 @@
 import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
 
-export interface CrawlOptions { maxPages?: number; maxDepth?: number; concurrency?: number }
+export interface CrawlOptions {
+  maxPages?: number;
+  maxDepth?: number;
+  concurrency?: number;
+  maxDurationMs?: number;
+  requestTimeoutMs?: number;
+  maxSitemaps?: number;
+}
 export interface CrawledPage {
-  url: string; depth: number; status: 'scanned' | 'failed' | 'skipped';
-  title?: string; error?: string; linksFound: number;
+  url: string;
+  depth: number;
+  status: 'scanned' | 'failed' | 'skipped';
+  title?: string;
+  error?: string;
+  linksFound: number;
+  html?: string;
+  headers?: Record<string, string>;
 }
 export interface CrawlResult {
   startUrl: string; pages: CrawledPage[]; discovered: number; scanned: number;
@@ -13,7 +26,7 @@ export interface CrawlResult {
   limits: { maxPages: number; maxDepth: number; concurrency: number }; complete: boolean;
 }
 type FetchResult = { url: string; html: string; headers: Record<string, string> };
-type Fetcher = (url: string, options?: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean }) => Promise<FetchResult>;
+type Fetcher = (url: string, options?: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean; timeoutMs?: number }) => Promise<FetchResult>;
 const DEFAULTS = { maxPages: 30, maxDepth: 3, concurrency: 3 };
 const CEILINGS = { maxPages: 50, maxDepth: 5, concurrency: 4 };
 const MAX_SITEMAPS = 5;
@@ -157,11 +170,11 @@ async function fetchWithBoundary(fetcher: Fetcher, url: string, origin: URL, all
   });
 }
 
-async function discoverSitemaps(fetcher: Fetcher, sitemapSeeds: string[], origin: URL, maxPages: number) {
+async function discoverSitemaps(fetcher: Fetcher, sitemapSeeds: string[], origin: URL, maxPages: number, maxSitemaps = MAX_SITEMAPS) {
   const seen = new Set<string>();
   const pageUrls = new Set<string>();
-  const queue = sitemapSeeds.slice(0, MAX_SITEMAPS);
-  while (queue.length && seen.size < MAX_SITEMAPS) {
+  const queue = sitemapSeeds.slice(0, maxSitemaps);
+  while (queue.length && seen.size < maxSitemaps) {
     const raw = queue.shift()!;
     const sitemap = normalizePageUrl(raw, origin);
     if (!sitemap || seen.has(sitemap.toString())) continue;
@@ -172,7 +185,7 @@ async function discoverSitemaps(fetcher: Fetcher, sitemapSeeds: string[], origin
       if (parsed.type === 'index') {
         for (const child of parsed.locations) {
           const normalized = normalizePageUrl(child, origin);
-          if (normalized && !seen.has(normalized.toString()) && queue.length + seen.size < MAX_SITEMAPS) {
+          if (normalized && !seen.has(normalized.toString()) && queue.length + seen.size < maxSitemaps) {
             queue.push(normalized.toString());
           }
         }
@@ -198,10 +211,25 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
   const origin = new URL(rawStart.origin);
   const start = normalizePageUrl(rawStart.toString(), origin)!;
   const limits = resolveCrawlLimits(options);
+  const maxDurationMs = Number.isFinite(options.maxDurationMs)
+    ? Math.max(1000, Math.min(25_000, Math.floor(options.maxDurationMs as number))) : 20_000;
+  const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs)
+    ? Math.max(250, Math.min(15_000, Math.floor(options.requestTimeoutMs as number))) : 15_000;
+  const maxSitemaps = Number.isFinite(options.maxSitemaps)
+    ? Math.max(1, Math.min(MAX_SITEMAPS, Math.floor(options.maxSitemaps as number))) : MAX_SITEMAPS;
+  const deadline = Date.now() + maxDurationMs;
+  const boundedFetcher: Fetcher = async (target, fetchOptions = {}) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('Crawl time budget exceeded.');
+    return fetcher(target, {
+      ...fetchOptions,
+      timeoutMs: Math.max(1, Math.min(requestTimeoutMs, remaining)),
+    });
+  };
   let robots = '';
   let robotsTxt: CrawlResult['robotsTxt'] = 'unavailable';
   try {
-    robots = (await fetchWithBoundary(fetcher, new URL('/robots.txt', origin).toString(), origin)).html;
+    robots = (await fetchWithBoundary(boundedFetcher, new URL('/robots.txt', origin).toString(), origin)).html;
     robotsTxt = 'found';
   } catch (error) {
     robotsTxt = error instanceof Error && /(?:returned )?(?:404|410)\b/.test(error.message) ? 'missing' : 'unavailable';
@@ -221,7 +249,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
     if (match) sitemapSeeds.push(match[1]);
   }
   sitemapSeeds.push(new URL('/sitemap.xml', origin).toString());
-  const sitemap = await discoverSitemaps(fetcher, sitemapSeeds, origin, limits.maxPages);
+  const sitemap = await discoverSitemaps(boundedFetcher, sitemapSeeds, origin, limits.maxPages, maxSitemaps);
   const seeds = new Set<string>([start.toString()]);
   if (limits.maxDepth >= 1) for (const url of sitemap.pageUrls) seeds.add(url);
 
@@ -241,16 +269,16 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
           error: 'Disallowed by robots.txt', linksFound: 0 }, links: [] as string[] };
       }
       try {
-        const response = await fetchWithBoundary(fetcher, item.url, origin, false,
+        const response = await fetchWithBoundary(boundedFetcher, item.url, origin, false,
           candidate => allowedByRobots(robots, candidate.pathname + candidate.search));
         const finalUrl = normalizePageUrl(response.url, origin);
         if (!finalUrl) throw new Error('Redirect left the submitted hostname.');
         const extracted = pageLinks(response.html, new URL(response.url));
         return { page: { url: finalUrl.toString(), depth: item.depth, status: 'scanned' as const,
-          title: extracted.title, linksFound: extracted.links.length }, links: extracted.links };
+          title: extracted.title, linksFound: extracted.links.length, html: response.html, headers: response.headers }, links: extracted.links };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Fetch failed';
-        const blockedByRobots = /disallowed by robots\.txt/i.test(message);
+        const blockedByRobots = message.toLowerCase().includes('disallowed by robots.txt') || message.toLowerCase().includes('crawl time budget exceeded');
         return { page: { url: item.url, depth: item.depth, status: blockedByRobots ? 'skipped' as const : 'failed' as const,
           error: message.slice(0, 240), linksFound: 0 }, links: [] as string[] };
       }
