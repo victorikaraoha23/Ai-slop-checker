@@ -86,6 +86,7 @@ function robotsWildcardMatch(pattern: string, value: string, endAnchored: boolea
   let lastStarValueIndex = -1;
 
   while (valueIndex < value.length) {
+    if (patternIndex === pattern.length && !endAnchored) return true;
     if (patternIndex < pattern.length && pattern[patternIndex] === value[valueIndex]) {
       patternIndex++;
       valueIndex++;
@@ -101,7 +102,7 @@ function robotsWildcardMatch(pattern: string, value: string, endAnchored: boolea
   }
 
   while (patternIndex < pattern.length && pattern[patternIndex] === '*') patternIndex++;
-  return endAnchored ? patternIndex === pattern.length : true;
+  return patternIndex === pattern.length;
 }
 
 export function allowedByRobots(robots: string, pathname: string): boolean {
