@@ -1,4 +1,4 @@
-import { parseHtmlDocument, textContent, walkVisibleHtml, type HtmlNode } from '@/lib/html';
+import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
 
 export interface CrawlOptions { maxPages?: number; maxDepth?: number; concurrency?: number }
