@@ -138,7 +138,7 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
 }
 
 /** Fetch a public website page while pinning each validated DNS result to the socket. */
-export async function safeFetchPage(input: string, options: { allowNonHtml?: boolean } = {}): Promise<{ url: string; html: string; headers: Record<string, string> }> {
+export async function safeFetchPage(input: string, options: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean } = {}): Promise<{ url: string; html: string; headers: Record<string, string> }> {
   let current = new URL(input);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password) {
@@ -147,7 +147,7 @@ export async function safeFetchPage(input: string, options: { allowNonHtml?: boo
     if (current.port && current.port !== (current.protocol === 'https:' ? '443' : '80')) {
       throw new Error('Non-standard website ports are blocked.');
     }
-    const pinned = await resolvePublicAddress(current.hostname);
+    if (options.allowedHost && current.hostname.toLowerCase() !== options.allowedHost.toLowerCase()) {\n      throw new Error('The request attempted to leave the submitted hostname.');\n    }\n    if (options.allowUrl && !options.allowUrl(current)) {\n      throw new Error('The redirect destination is disallowed by robots.txt.');\n    }\n    const pinned = await resolvePublicAddress(current.hostname);
     const response = await requestOnce(current, pinned);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.location;

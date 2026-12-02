@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
+import { allowedByRobots, crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
 
 test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
   const base = new URL('https://example.com/start');
@@ -19,4 +19,60 @@ test('crawler limits clamp to finite hard ceilings', () => {
     { maxPages: 1, maxDepth: 0, concurrency: 1 });
   assert.deepEqual(resolveCrawlLimits({ maxPages: Number.NaN }),
     { maxPages: 30, maxDepth: 3, concurrency: 3 });
+});
+
+test('robots parser supports wildcard paths, grouped agents, specific groups and Allow tie-breaks', () => {
+  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /*', '/private'), false);
+  assert.equal(allowedByRobots('User-agent: slopcheck\\nUser-agent: otherbot\\nDisallow: /private', '/private/a'), false);
+  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /\\nUser-agent: slopcheck\\nAllow: /public', '/public'), true);
+  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /same\\nAllow: /same', '/same'), true);
+  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /private$', '/private'), false);
+  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /private$', '/private/child'), true);
+});
+
+test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication and concurrency', async () => {
+  const calls: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const fixtures: Record<string, string> = {
+    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /\\nSitemap: https://example.com/sitemap-index.xml',
+    'https://example.com/sitemap-index.xml': '<sitemapindex><sitemap><loc>https://example.com/child.xml</loc></sitemap></sitemapindex>',
+    'https://example.com/child.xml': '<urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/about/</loc></url></urlset>',
+    'https://example.com/': '<html><head><title>Home</title></head><body><a href="/about/">About</a><a href="https://evil.example/">Offsite</a></body></html>',
+    'https://example.com/about': '<html><head><title>About</title></head><body>About</body></html>',
+    'https://example.com/sitemap.xml': '<urlset></urlset>',
+  };
+  const fakeFetch = async (url: string, opts?: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean }) => {
+    const parsed = new URL(url);
+    assert.equal(parsed.hostname, opts?.allowedHost);
+    assert.equal(opts?.allowUrl?.(parsed) ?? true, true);
+    calls.push(url);
+    active++; peak = Math.max(peak, active);
+    await Promise.resolve();
+    active--;
+    if (!(url in fixtures)) throw new Error('Fetch returned 404.');
+    return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
+  };
+  const result = await crawlWebsite('https://example.com/', { maxPages: 10, maxDepth: 1, concurrency: 2 }, fakeFetch);
+  assert.equal(result.scanned, 2);
+  assert.equal(result.pages.some(p => p.url === 'https://example.com/about'), true);
+  assert.equal(result.pages.filter(p => p.url === 'https://example.com/').length, 1);
+  assert.equal(result.sitemapUrls.includes('https://example.com/child.xml'), true);
+  assert.equal(calls.some(url => url.includes('evil.example')), false);
+  assert.ok(peak <= 2);
+
+  calls.length = 0;
+  const shallow = await crawlWebsite('https://example.com/', { maxPages: 10, maxDepth: 0 }, fakeFetch);
+  assert.equal(shallow.scanned, 1);
+  assert.equal(shallow.pages.length, 1);
+  assert.equal(shallow.pages[0].url, 'https://example.com/');
+});
+
+test('crawl stops immediately when robots cannot be retrieved', async () => {
+  const calls: string[] = [];
+  const fakeFetch = async (url: string) => { calls.push(url); throw new Error('The website request timed out.'); };
+  const result = await crawlWebsite('https://example.com/', {}, fakeFetch);
+  assert.deepEqual(calls, ['https://example.com/robots.txt']);
+  assert.equal(result.robotsTxt, 'unavailable');
+  assert.equal(result.skipped, 1);
 });
