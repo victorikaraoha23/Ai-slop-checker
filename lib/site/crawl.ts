@@ -1,4 +1,4 @@
-import { parseHtmlDocument, textContent, walkVisibleHtml, type HtmlNode } from '@/lib/html';
+import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
 
 export interface CrawlOptions { maxPages?: number; maxDepth?: number; concurrency?: number }
@@ -44,6 +44,9 @@ function pageLinks(html: string, page: URL) {
   const doc = parseHtmlDocument(html);
   const links = new Set<string>();
   let title: string | undefined;
+  walkHtml(doc, (node: HtmlNode) => {
+    if (node.tagName === 'title' && !title) title = textContent(node).trim().slice(0, 200);
+  });
   walkVisibleHtml(doc, (node: HtmlNode) => {
     if (node.tagName === 'a') {
       const href = node.attrs?.find((a) => a.name === 'href')?.value;
@@ -52,7 +55,6 @@ function pageLinks(html: string, page: URL) {
         if (normalized) links.add(normalized.toString());
       }
     }
-    if (node.tagName === 'title' && !title) title = textContent(node).trim().slice(0, 200);
   });
   return { links: [...links], title };
 }
