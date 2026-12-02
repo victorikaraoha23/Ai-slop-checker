@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allowedByRobots, crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
+import { safeFetchPage } from '../lib/safe-fetch';
 
 test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
   const base = new URL('https://example.com/start');
@@ -75,4 +76,18 @@ test('crawl stops immediately when robots cannot be retrieved', async () => {
   assert.deepEqual(calls, ['https://example.com/robots.txt']);
   assert.equal(result.robotsTxt, 'unavailable');
   assert.equal(result.skipped, 1);
+});
+
+test('safe fetch rejects cross-host and robots-disallowed URLs before network access', async () => {
+  await assert.rejects(
+    safeFetchPage('https://attacker.example/path', { allowedHost: 'example.com' }),
+    /submitted hostname/,
+  );
+  await assert.rejects(
+    safeFetchPage('https://example.com/private', {
+      allowedHost: 'example.com',
+      allowUrl: candidate => !candidate.pathname.startsWith('/private'),
+    }),
+    /disallowed by robots.txt/,
+  );
 });

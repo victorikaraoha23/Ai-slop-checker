@@ -223,8 +223,10 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
         return { page: { url: finalUrl.toString(), depth: item.depth, status: 'scanned' as const,
           title: extracted.title, linksFound: extracted.links.length }, links: extracted.links };
       } catch (error) {
-        return { page: { url: item.url, depth: item.depth, status: 'failed' as const,
-          error: error instanceof Error ? error.message.slice(0, 240) : 'Fetch failed', linksFound: 0 }, links: [] as string[] };
+        const message = error instanceof Error ? error.message : 'Fetch failed';
+        const blockedByRobots = /disallowed by robots\\.txt/i.test(message);
+        return { page: { url: item.url, depth: item.depth, status: blockedByRobots ? 'skipped' as const : 'failed' as const,
+          error: message.slice(0, 240), linksFound: 0 }, links: [] as string[] };
       }
     }));
     for (let i = 0; i < results.length; i++) {
