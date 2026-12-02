@@ -93,7 +93,7 @@ test('safe fetch rejects cross-host and robots-disallowed URLs before network ac
 });
  
 test('robots wildcard matching stays bounded for adversarial patterns', () => {
-  const hostileRule = 'User-agent: *\\nDisallow: /' + 'a*'.repeat(80) + 'b';
+  const hostileRule = 'User-agent: *\nDisallow: /' + 'a*'.repeat(80) + 'b';
   const longPath = '/' + 'a'.repeat(8000);
   const started = Date.now();
   assert.equal(allowedByRobots(hostileRule, longPath), true);
@@ -102,7 +102,7 @@ test('robots wildcard matching stays bounded for adversarial patterns', () => {
 
 test('relative links resolve against the actual redirected URL, not its canonicalized path', async () => {
   const fixtures: Record<string, { url: string; html: string }> = {
-    'https://example.com/robots.txt': { url: 'https://example.com/robots.txt', html: 'User-agent: *\\nAllow: /' },
+    'https://example.com/robots.txt': { url: 'https://example.com/robots.txt', html: 'User-agent: *\nAllow: /' },
     'https://example.com/sitemap.xml': { url: 'https://example.com/sitemap.xml', html: '<urlset></urlset>' },
     'https://example.com/docs': { url: 'https://example.com/docs/', html: '<html><body><a href="intro">Intro</a></body></html>' },
     'https://example.com/docs/intro': { url: 'https://example.com/docs/intro', html: '<html><body>Intro</body></html>' },

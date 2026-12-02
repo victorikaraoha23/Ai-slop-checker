@@ -78,7 +78,7 @@ function sitemapDocument(xml: string): { type: 'index' | 'urlset' | 'unknown'; l
 type RobotsRule = { allow: boolean; pattern: string; order: number };
 type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
 
-/** Linear-time wildcard matcher; avoids regex backtracking on untrusted robots.txt rules. */
+/** Bounded wildcard matcher; avoids regex backtracking on untrusted robots.txt rules. */
 function robotsWildcardMatch(pattern: string, value: string, endAnchored: boolean): boolean {
   let patternIndex = 0;
   let valueIndex = 0;
@@ -250,7 +250,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
           title: extracted.title, linksFound: extracted.links.length }, links: extracted.links };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Fetch failed';
-        const blockedByRobots = /disallowed by robots\\.txt/i.test(message);
+        const blockedByRobots = /disallowed by robots\.txt/i.test(message);
         return { page: { url: item.url, depth: item.depth, status: blockedByRobots ? 'skipped' as const : 'failed' as const,
           error: message.slice(0, 240), linksFound: 0 }, links: [] as string[] };
       }
