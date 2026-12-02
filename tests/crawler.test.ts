@@ -22,12 +22,12 @@ test('crawler limits clamp to finite hard ceilings', () => {
 });
 
 test('robots parser supports wildcard paths, grouped agents, specific groups and Allow tie-breaks', () => {
-  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /*', '/private'), false);
-  assert.equal(allowedByRobots('User-agent: slopcheck\\nUser-agent: otherbot\\nDisallow: /private', '/private/a'), false);
-  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /\\nUser-agent: slopcheck\\nAllow: /public', '/public'), true);
-  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /same\\nAllow: /same', '/same'), true);
-  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /private$', '/private'), false);
-  assert.equal(allowedByRobots('User-agent: *\\nDisallow: /private$', '/private/child'), true);
+  assert.equal(allowedByRobots('User-agent: *\nDisallow: /*', '/private'), false);
+  assert.equal(allowedByRobots('User-agent: slopcheck\nUser-agent: otherbot\nDisallow: /private', '/private/a'), false);
+  assert.equal(allowedByRobots('User-agent: *\nDisallow: /\nUser-agent: slopcheck\nAllow: /public', '/public'), true);
+  assert.equal(allowedByRobots('User-agent: *\nDisallow: /same\nAllow: /same', '/same'), true);
+  assert.equal(allowedByRobots('User-agent: *\nDisallow: /private$', '/private'), false);
+  assert.equal(allowedByRobots('User-agent: *\nDisallow: /private$', '/private/child'), true);
 });
 
 test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication and concurrency', async () => {
@@ -35,7 +35,7 @@ test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication an
   let active = 0;
   let peak = 0;
   const fixtures: Record<string, string> = {
-    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /\\nSitemap: https://example.com/sitemap-index.xml',
+    'https://example.com/robots.txt': 'User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap-index.xml',
     'https://example.com/sitemap-index.xml': '<sitemapindex><sitemap><loc>https://example.com/child.xml</loc></sitemap></sitemapindex>',
     'https://example.com/child.xml': '<urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/about/</loc></url></urlset>',
     'https://example.com/': '<html><head><title>Home</title></head><body><a href="/about/">About</a><a href="https://evil.example/">Offsite</a></body></html>',
