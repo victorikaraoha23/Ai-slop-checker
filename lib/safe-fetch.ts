@@ -107,7 +107,7 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname + url.search,
       method: 'GET',
-      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
+      headers: { 'User-Agent': 'slopcheck/1.0 (+site-check)', Accept: 'text/html,application/xhtml+xml,application/xml,text/plain;q=0.9', 'Accept-Encoding': 'identity' },
       lookup: lookupPinned,
       ...(url.protocol === 'https:' && !isIP(url.hostname.replace(/^\[|\]$/g, '')) ? { servername: url.hostname } : {}),
     }, (res) => {
@@ -138,7 +138,7 @@ function requestOnce(url: URL, pinned: { address: string; family: number }): Pro
 }
 
 /** Fetch a public website page while pinning each validated DNS result to the socket. */
-export async function safeFetchPage(input: string): Promise<{ url: string; html: string; headers: Record<string, string> }> {
+export async function safeFetchPage(input: string, options: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean } = {}): Promise<{ url: string; html: string; headers: Record<string, string> }> {
   let current = new URL(input);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password) {
@@ -146,6 +146,12 @@ export async function safeFetchPage(input: string): Promise<{ url: string; html:
     }
     if (current.port && current.port !== (current.protocol === 'https:' ? '443' : '80')) {
       throw new Error('Non-standard website ports are blocked.');
+    }
+    if (options.allowedHost && current.hostname.toLowerCase() !== options.allowedHost.toLowerCase()) {
+      throw new Error('The request attempted to leave the submitted hostname.');
+    }
+    if (options.allowUrl && !options.allowUrl(current)) {
+      throw new Error('The redirect destination is disallowed by robots.txt.');
     }
     const pinned = await resolvePublicAddress(current.hostname);
     const response = await requestOnce(current, pinned);
@@ -160,7 +166,7 @@ export async function safeFetchPage(input: string): Promise<{ url: string; html:
       throw new Error(`Fetch returned ${response.status}. The site may block automated requests.`);
     }
     const contentType = String(response.headers['content-type'] ?? '').toLowerCase();
-    if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+    if (!options.allowNonHtml && contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
       throw new Error('The submitted URL did not return an HTML page.');
     }
     const headers: Record<string, string> = {};

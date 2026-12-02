@@ -128,3 +128,15 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 - Script/style/template contents, HTML comments, hidden elements (including hidden ancestor containers), and malformed-but-recoverable markup are handled as document structure rather than raw text patterns.
 - Website copy extraction uses parsed visible text and excludes navigation/footer/aside regions from the text-style analysis sample.
 - These checks inspect the fetched HTML response. They do not replace browser rendering; JavaScript-only content still requires the planned isolated rendered-page inspection.
+
+
+## 14. Bounded whole-site discovery crawler (Phase 2, Step 4)
+
+- Domain service: `lib/site/crawl.ts`; the HTTP route remains separate.
+- Discovery uses the submitted URL, same-host internal links, robots.txt sitemap declarations, and /sitemap.xml.
+- Every page, robots file, and sitemap request uses the shared DNS-pinned SSRF-safe fetcher; redirects are independently revalidated.
+- Crawl scope is strict same-host HTTP(S). Credentials and non-standard ports are rejected; fragments and trailing slashes are normalized.
+- Robots.txt Allow/Disallow rules are honored for the `slopcheck` user agent. If robots.txt cannot be checked (other than a confirmed 404/410), crawling stops conservatively.
+- Defaults: 30 pages, depth 3, concurrency 3. Hard ceilings: 50 pages, depth 5, concurrency 4. Fetches retain the existing 600 KB and 15-second bounds.
+- Results include discovered/scanned/failed/skipped counts, coverage, sitemap sources, robots availability, applied limits, and queue completion.
+- This step adds and tests the crawler service only. The existing /api/site route is still a single-page scan until the integration step; no persistence or background job is claimed.
