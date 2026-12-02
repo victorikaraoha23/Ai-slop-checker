@@ -137,9 +137,8 @@ export function allowedByRobots(robots: string, pathname: string): boolean {
   const matching = rules.filter(rule => {
     const endAnchored = rule.pattern.endsWith('$');
     const rawPattern = endAnchored ? rule.pattern.slice(0, -1) : rule.pattern;
-    const escaped = rawPattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
-    try { return new RegExp('^' + escaped + (endAnchored ? '$' : '')).test(pathname); }
-    catch { return false; }
+    if (rawPattern.length > 2048 || pathname.length > 8192) return false;
+    return robotsWildcardMatch(rawPattern, pathname, endAnchored);
   });
   matching.sort((a, b) => b.pattern.replace(/[\*$]/g, '').length - a.pattern.replace(/[\*$]/g, '').length ||
     Number(b.allow) - Number(a.allow) || a.order - b.order);
