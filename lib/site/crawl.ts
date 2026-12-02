@@ -78,6 +78,32 @@ function sitemapDocument(xml: string): { type: 'index' | 'urlset' | 'unknown'; l
 type RobotsRule = { allow: boolean; pattern: string; order: number };
 type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
 
+/** Linear-time wildcard matcher; avoids regex backtracking on untrusted robots.txt rules. */
+function robotsWildcardMatch(pattern: string, value: string, endAnchored: boolean): boolean {
+  let patternIndex = 0;
+  let valueIndex = 0;
+  let lastStar = -1;
+  let lastStarValueIndex = -1;
+
+  while (valueIndex < value.length) {
+    if (patternIndex < pattern.length && pattern[patternIndex] === value[valueIndex]) {
+      patternIndex++;
+      valueIndex++;
+    } else if (patternIndex < pattern.length && pattern[patternIndex] === '*') {
+      lastStar = patternIndex++;
+      lastStarValueIndex = valueIndex;
+    } else if (lastStar !== -1) {
+      patternIndex = lastStar + 1;
+      valueIndex = ++lastStarValueIndex;
+    } else {
+      return false;
+    }
+  }
+
+  while (patternIndex < pattern.length && pattern[patternIndex] === '*') patternIndex++;
+  return endAnchored ? patternIndex === pattern.length : true;
+}
+
 export function allowedByRobots(robots: string, pathname: string): boolean {
   const groups: RobotsGroup[] = [];
   let group: RobotsGroup | null = null;
@@ -98,7 +124,7 @@ export function allowedByRobots(robots: string, pathname: string): boolean {
       }
       group.agents.push(value.toLowerCase());
     } else if ((key === 'allow' || key === 'disallow') && group && value) {
-      group.rules.push({ allow: key === 'allow', pattern: value, order: order++ });
+      if (group.rules.length < 1000 && value.length <= 2048) group.rules.push({ allow: key === 'allow', pattern: value, order: order++ });
       sawRule = true;
     }
   }
@@ -219,7 +245,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
           candidate => allowedByRobots(robots, candidate.pathname + candidate.search));
         const finalUrl = normalizePageUrl(response.url, origin);
         if (!finalUrl) throw new Error('Redirect left the submitted hostname.');
-        const extracted = pageLinks(response.html, finalUrl);
+        const extracted = pageLinks(response.html, new URL(response.url));
         return { page: { url: finalUrl.toString(), depth: item.depth, status: 'scanned' as const,
           title: extracted.title, linksFound: extracted.links.length }, links: extracted.links };
       } catch (error) {

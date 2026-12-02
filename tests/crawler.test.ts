@@ -91,3 +91,30 @@ test('safe fetch rejects cross-host and robots-disallowed URLs before network ac
     /disallowed by robots.txt/,
   );
 });
+ 
+test('robots wildcard matching stays bounded for adversarial patterns', () => {
+  const hostileRule = 'User-agent: *\\nDisallow: /' + 'a*'.repeat(80) + 'b';
+  const longPath = '/' + 'a'.repeat(8000);
+  const started = Date.now();
+  assert.equal(allowedByRobots(hostileRule, longPath), true);
+  assert.ok(Date.now() - started < 250, 'wildcard matching should not catastrophically backtrack');
+});
+
+test('relative links resolve against the actual redirected URL, not its canonicalized path', async () => {
+  const fixtures: Record<string, { url: string; html: string }> = {
+    'https://example.com/robots.txt': { url: 'https://example.com/robots.txt', html: 'User-agent: *\\nAllow: /' },
+    'https://example.com/sitemap.xml': { url: 'https://example.com/sitemap.xml', html: '<urlset></urlset>' },
+    'https://example.com/docs': { url: 'https://example.com/docs/', html: '<html><body><a href="intro">Intro</a></body></html>' },
+    'https://example.com/docs/intro': { url: 'https://example.com/docs/intro', html: '<html><body>Intro</body></html>' },
+  };
+  const requested: string[] = [];
+  const fakeFetch = async (url: string) => {
+    requested.push(url);
+    const fixture = fixtures[url];
+    if (!fixture) throw new Error('Fetch returned 404.');
+    return { ...fixture, headers: { 'content-type': 'text/html' } };
+  };
+  const result = await crawlWebsite('https://example.com/docs', { maxPages: 5, maxDepth: 1 }, fakeFetch);
+  assert.ok(requested.includes('https://example.com/docs/intro'));
+  assert.ok(result.pages.some(page => page.url === 'https://example.com/docs/intro' && page.status === 'scanned'));
+});
