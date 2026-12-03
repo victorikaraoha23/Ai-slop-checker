@@ -6,7 +6,6 @@ import { allowedByRobots, isAllowedBrowserRequest } from './robots';
 
 const MAX_RENDER_PAGES = 3;
 const MAX_RENDER_HTML_BYTES = 600_000;
-const MAX_RENDER_RESPONSE_BYTES = 1_500_000;
 const MAX_CONTROL_RESPONSE_BYTES = 32_000;
 const DEFAULT_RENDER_BUDGET_MS = 7_000;
 const MAX_PAGE_RENDER_MS = 3_200;
