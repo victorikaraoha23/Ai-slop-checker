@@ -74,13 +74,34 @@ test.describe('slopcheck forensic lab', () => {
   });
 
   test('Site tab: multi-page report shows crawl coverage and finding prevalence', async ({ page }) => {
+    const scanId = '8d51d18e-ae1a-4a75-9e8f-1b1b8d01a412';
     await page.route('**/api/site', async (route) => {
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, data: { scanId, status: 'queued' } }),
+      });
+    });
+    let statusPolls = 0;
+    await page.route('**/api/site/' + scanId, async (route) => {
+      statusPolls++;
+      if (statusPolls === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, data: { scanId, status: 'running', stage: 'crawling', progress: { scanned: 1, discovered: 2 } } }),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           ok: true,
           data: {
+            scanId,
+            status: 'completed',
+            report: {
             host: 'example.com',
             url: 'https://example.com/',
             site: { builders: [], verdict: 'No known builder markers detected.' },
@@ -117,6 +138,7 @@ test.describe('slopcheck forensic lab', () => {
               ],
             },
             checkedAt: '2026-12-02T00:00:00.000Z',
+            },
           },
         }),
       });

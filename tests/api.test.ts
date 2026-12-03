@@ -7,6 +7,8 @@ import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
 import { rateLimit, readBoundedJsonResponse } from '../lib/api';
 import { analyzeHtml } from '../lib/analyze';
+import { verifyQStashRequest } from '../lib/site/qstash';
+import { getSiteDatabase } from '../lib/site/db';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
@@ -81,6 +83,37 @@ async function main() {
     let rejected = false;
     try { await readBoundedJsonResponse(new Response('x'.repeat(2048)), 1024); } catch { rejected = true; }
     check('bounded JSON reader rejects oversized provider response', rejected);
+  }
+
+  // ---- persistent scan infrastructure guards ----
+  console.log('scan-infrastructure');
+  {
+    const previousCurrent = process.env.QSTASH_CURRENT_SIGNING_KEY;
+    const previousNext = process.env.QSTASH_NEXT_SIGNING_KEY;
+    process.env.QSTASH_CURRENT_SIGNING_KEY = 'test-current-signing-key';
+    process.env.QSTASH_NEXT_SIGNING_KEY = 'test-next-signing-key';
+    const verification = await verifyQStashRequest(new Request('https://example.test/api/site/worker', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scanId: 'not-a-real-scan' }),
+    }));
+    check('QStash worker rejects unsigned messages', verification.configured && !verification.verified);
+    const invalidSignature = await verifyQStashRequest(new Request('https://example.test/api/site/worker', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'upstash-signature': 'not-a-valid-jwt' },
+      body: JSON.stringify({ scanId: 'not-a-real-scan' }),
+    }));
+    check('QStash worker rejects malformed signatures', invalidSignature.configured && !invalidSignature.verified);
+    if (previousCurrent === undefined) delete process.env.QSTASH_CURRENT_SIGNING_KEY;
+    else process.env.QSTASH_CURRENT_SIGNING_KEY = previousCurrent;
+    if (previousNext === undefined) delete process.env.QSTASH_NEXT_SIGNING_KEY;
+    else process.env.QSTASH_NEXT_SIGNING_KEY = previousNext;
+  }
+  {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    let rejected = false;
+    try { getSiteDatabase(); } catch { rejected = true; }
+    check('scan database fails closed when DATABASE_URL is missing', rejected);
+    if (previousDatabaseUrl !== undefined) process.env.DATABASE_URL = previousDatabaseUrl;
   }
 
   // ---- /api/text ----

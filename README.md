@@ -77,3 +77,8 @@ See [docs/architecture.md](docs/architecture.md) for repository boundaries, API 
 ## Attribution
 
 The repository's method notes reference research published with [SlopTotal](https://github.com/pablocaeg/sloptotal), including short-text adjustment and builder-fingerprint research. This application is an independent implementation; it does not claim ownership of that upstream research.
+
+
+## Persistent website scans
+
+Website scans are queued through Upstash QStash in production and persisted in Neon PostgreSQL. The browser polls a private scan ID for crawl progress and retrieves the completed evidence-backed report. Page findings and report metadata are retained for 30 days; fetched HTML is not stored. Local development and protected Preview environments can run a bounded inline scan when QStash is not configured.

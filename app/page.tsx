@@ -59,7 +59,39 @@ export default function HomePage() {
       const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       const d = await r.json();
       if (!r.ok || !d?.ok) throw new Error(d?.error ?? 'Scan failed.');
-      const rep = d.data;
+      let rep = d.data?.report ?? null;
+      const scanId = d.data?.scanId;
+      if (!rep && typeof scanId === 'string') {
+        trace('scan queued', false);
+        let lastProgress = '';
+        for (let attempt = 0; attempt < 180; attempt++) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          const statusResponse = await fetch('/api/site/' + encodeURIComponent(scanId), { cache: 'no-store' });
+          const statusData = await statusResponse.json();
+          if (!statusResponse.ok || !statusData?.ok) {
+            throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
+          }
+          const state = statusData.data;
+          if (state.status === 'completed' && state.report) {
+            rep = state.report;
+            break;
+          }
+          if (state.status === 'failed') throw new Error(state.error ?? 'The website scan failed.');
+          const progress = state.progress ?? {};
+          const progressLabel = state.stage === 'crawling'
+            ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
+            : state.stage === 'analyzing' ? 'analyzing page evidence'
+            : state.stage === 'reporting' ? 'building final report'
+            : state.stage === 'retrying' ? 'retrying scan worker'
+            : 'scan ' + (state.stage ?? 'queued');
+          if (progressLabel !== lastProgress) {
+            trace(progressLabel, false);
+            lastProgress = progressLabel;
+          }
+        }
+        if (!rep) throw new Error('The scan is taking longer than expected. You can retry shortly.');
+      }
+      if (!rep) throw new Error('The scan returned no report.');
       rep.site.builders.forEach((b: { builder: string }) => trace(b.builder.toLowerCase(), true));
       rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
       trace(`observable issues ${rep.design.score}/100`, rep.design.score >= 35);
@@ -246,7 +278,7 @@ export default function HomePage() {
           <div className="stat"><b>8</b><span>text engines</span></div>
           <div className="stat"><b>25</b><span>design detectors</span></div>
           <div className="stat"><b>7</b><span>builder fingerprints</span></div>
-          <div className="stat"><b>0</b><span>bytes stored</span></div>
+          <div className="stat"><b>30</b><span>day scan retention</span></div>
         </section>
         {siteReport ? (
           <section className="result" id="sitereport">

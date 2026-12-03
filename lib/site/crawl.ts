@@ -1,6 +1,15 @@
 import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
 
+export interface CrawlProgress {
+  discovered: number;
+  scanned: number;
+  failed: number;
+  skipped: number;
+  coverage: number;
+  complete: boolean;
+  robotsTxt: 'found' | 'missing' | 'unavailable';
+}
 export interface CrawlOptions {
   maxPages?: number;
   maxDepth?: number;
@@ -8,6 +17,7 @@ export interface CrawlOptions {
   maxDurationMs?: number;
   requestTimeoutMs?: number;
   maxSitemaps?: number;
+  onProgress?: (progress: CrawlProgress) => Promise<void> | void;
 }
 export interface CrawledPage {
   url: string;
@@ -295,6 +305,18 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
         }
       }
     }
+    const scannedSoFar = pages.filter(p => p.status === 'scanned').length;
+    const failedSoFar = pages.filter(p => p.status === 'failed').length;
+    const skippedSoFar = pages.filter(p => p.status === 'skipped').length;
+    await options.onProgress?.({
+      discovered,
+      scanned: scannedSoFar,
+      failed: failedSoFar,
+      skipped: skippedSoFar,
+      coverage: discovered ? Math.round(scannedSoFar / discovered * 100) : 0,
+      complete: queue.length === 0,
+      robotsTxt,
+    });
   }
 
   const scanned = pages.filter(p => p.status === 'scanned').length;

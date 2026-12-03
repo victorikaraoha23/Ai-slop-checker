@@ -23,3 +23,15 @@
 - [x] `npm run test:e2e` — 9/9 in Chromium
 - [x] `npm run build` — green, all 5 API routes compiled
 - [x] All endpoints return the standardized envelope; bad input → clean 400/429 with a user-safe message
+
+
+## 2026-12-03 — Phase 2 Step 6 in progress
+- Created dedicated Neon project ai-slop-checker (Free organization, aws-us-east-2, PostgreSQL 17).
+- Created isolated production and preview branches; provisioned pooled application connection strings in Vercel without exposing them in source.
+- Applied versioned schema for site_scans, site_scan_pages, and site_scan_events; added lease expiry for safe worker retries.
+- Tested schema on temporary Neon branches, including insert/page-write/read/delete behavior, before applying migrations to production.
+- Configured existing free Upstash QStash US East 1 region for signed production worker delivery, with a regional API URL, exponential retries, two-worker concurrency cap, six activations/minute, and signed failure callback. No plan upgrade or paid add-on.
+- Added async scan creation, worker leases, page/report/event persistence, status polling, signed failure/cleanup endpoints, 30-day expiry, structured JSON lifecycle logs, and browser progress polling.
+- Production and Preview database environment variables are set separately; Production has QStash credentials and canonical callback URL.
+- Local verification: 57 smoke/API checks, 10 crawler tests, 11 Playwright E2E tests, TypeScript, ESLint, npm audit (0 vulnerabilities), and production build all passed. Neon SQL integration patterns were exercised on the isolated Preview branch.
+- Not merged or deployed from this phase. Daily QStash cleanup schedule and a live production QStash worker test remain after merge/deploy.
