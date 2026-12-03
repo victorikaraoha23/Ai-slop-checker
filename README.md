@@ -86,4 +86,4 @@ Website scans are queued through Upstash QStash in production and persisted in N
 
 ### JavaScript-rendered pages
 
-Site scans can render up to three JavaScript application-shell pages through a separate, authenticated browser-renderer service. The browser runs outside the Vercel application process; third-party resources and cross-origin APIs are blocked by design. See browser-renderer/README.md for deployment. Until BROWSER_RENDERER_URL and BROWSER_RENDERER_TOKEN are configured, scans safely use static HTML.
+Site scans can render up to three JavaScript application-shell pages through Cloudflare Browser Run. Each session is created with a hostname allowlist for the submitted site; browser requests are additionally restricted to same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. The app checks DNS before and after rendering, but Cloudflare's remote browser does not expose the socket-level IP pinning used by the static crawler. Treat this as a separate, managed-browser trust boundary and retain static HTML as the fallback. See browser-renderer/README.md for setup.

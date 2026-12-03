@@ -1,43 +1,34 @@
-# Isolated site-renderer service
+# Cloudflare Browser Run renderer
 
-This service runs untrusted website JavaScript outside the Next.js/Vercel application process. It has no access to the application's Neon, QStash, OpenRouter, or Upstash credentials.
+AI Slop Checker uses Cloudflare Browser Run for isolated JavaScript rendering. This replaces the requirement to operate a dedicated Chromium Docker host; Oracle is not required.
 
-## Deploy on the Oracle VM
+## Cloudflare setup
 
-The service binds only to 127.0.0.1:8787 on the VM. Put it behind the existing HTTPS reverse proxy; do not expose port 8787 directly to the public internet.
+1. In Cloudflare, create an API token with **Browser Rendering - Edit** permission scoped to the account that owns the Browser Run service.
+2. Copy the account ID and token into Vercel as server-only environment variables:
+   - \`CLOUDFLARE_ACCOUNT_ID\`
+   - \`CLOUDFLARE_API_TOKEN\`
+3. Configure both variables for Production and Preview, then redeploy.
 
-1. Generate a strong token and save it in a private environment file:
-   export BROWSER_RENDERER_TOKEN="$(openssl rand -hex 32)"
-   printf 'BROWSER_RENDERER_TOKEN=%s\n' "$BROWSER_RENDERER_TOKEN" > browser-renderer/.env
-   chmod 600 browser-renderer/.env
-2. Start the service:
-   docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d --build.
-3. Configure the existing reverse proxy with a dedicated HTTPS hostname such as renderer.agentschat.space, forwarding to the service's loopback port 8787. For a host-installed Caddy instance, the site block is:
+Do not use the Global API Key. Do not expose the token with a \`NEXT_PUBLIC_\` prefix or commit it to the repository.
 
-   renderer.agentschat.space {
-       reverse_proxy 127.0.0.1:8787
-   }
+The connected Cloudflare MCP session can create and close Browser Run sessions, but its OAuth connection cannot create user API tokens. The token therefore needs to be created in the Cloudflare dashboard. The app needs only the Browser Rendering Edit permission; it does not need Workers, DNS, or account-administration permissions.
 
-   If the reverse proxy itself runs in Docker, connect it to the renderer container through a private Docker network rather than forwarding the public port.
+## Runtime behavior
 
-Verify the proxy endpoint with curl -fsS https://renderer.agentschat.space/health.
+- The app creates a Browser Run CDP session only when a page is identified as a JavaScript application shell.
+- Each session is restricted by Cloudflare guardrails to the submitted hostname.
+- Playwright request routing also blocks cross-host requests, non-standard ports, non-GET/HEAD methods, robots-disallowed paths, WebSockets, downloads, and service workers.
+- One session is reused for up to three pages in a scan and closed after the crawl.
+- The renderer is limited to a seven-second scan budget, 3.2 seconds per navigation, and 600 KB of returned HTML.
+- Browser Run runs outside the Vercel application process and receives no application database, queue, AI, or rate-limit credentials.
 
-The health endpoint is intentionally unauthenticated and returns only a small health response. The /render endpoint requires the bearer token.
+## DNS and SSRF boundary
 
-## Configure Vercel
+The application validates the target hostname with the existing public-address resolver before starting a browser session and checks it again after rendering. A changed IP causes the rendered result to be discarded.
 
-Set these as sensitive server-only environment variables for Production and Preview:
+Cloudflare Browser Run does not expose the socket-level DNS pinning used by the static crawler. Its session guardrails restrict hostnames, not the exact resolved IP address. This means the managed browser integration has a different DNS-rebinding threat model from the existing static fetcher. Keep scans bounded, retain hostname guardrails, and run adversarial SSRF tests before broad public launch. If exact IP pinning is a hard requirement, use a renderer with a controlled outbound proxy rather than weakening the static fetcher.
 
-- BROWSER_RENDERER_URL=https://renderer.agentschat.space
-- BROWSER_RENDERER_TOKEN — the same 64-character token generated on the VM
+## Quotas
 
-Redeploy after setting the variables. Until both values are present, site scans continue using static HTML only.
-
-## Security boundaries
-
-- The container runs as the non-root pwuser account with Chromium's sandbox enabled and the version-matched Microsoft Playwright v1.65.2 seccomp profile (plus pkey_mprotect); the app's secrets are never passed to the browser process. The upstream profile is at https://github.com/microsoft/playwright/blob/v1.65.2/utils/docker/seccomp_profile.json.
-- The app resolves and validates the target hostname first, then sends the pinned public IP. The browser maps only that hostname to the pinned IP and fails DNS resolution for other hostnames.
-- Browser requests are limited to same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. Third-party requests, WebSockets, service workers, downloads, and state-changing methods are blocked.
-- The renderer handles one active page at a time and keeps one browser process only within a single scan session and host/IP pair. Each page gets a fresh browser context; the app closes the session after the crawl and the service also expires idle sessions.
-- Request size, rendered HTML size, navigation duration, memory and CPU are bounded. Raw HTML is returned to the app for in-memory analysis and is not stored by the service.
-- Keep the service behind HTTPS and bearer authentication. Do not expose its container port directly.
+Browser Run is available on Free and Paid Cloudflare plans, but browser-time and concurrency limits differ by plan. Check the current [Browser Run limits](https://developers.cloudflare.com/browser-run/limits/) and [pricing](https://developers.cloudflare.com/browser-run/pricing/) before increasing scan volume. The app renders at most three pages per scan and only attempts rendering when the initial HTML looks like an application shell.

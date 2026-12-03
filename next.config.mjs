@@ -27,7 +27,7 @@ const nextConfig = {
   // imports its worker (`pdf.worker.mjs`) at runtime — Next's file tracer
   // cannot see that import, so the worker was absent from the deployed
   // bundle ("Cannot find module .../pdf.worker.mjs imported from .../pdf.mjs").
-  serverExternalPackages: ['pdfjs-dist', 'mammoth'],
+  serverExternalPackages: ['pdfjs-dist', 'mammoth', 'playwright-core'],
   outputFileTracingIncludes: {
     '/api/docs': ['node_modules/pdfjs-dist/**/*'],
   },
