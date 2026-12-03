@@ -25,7 +25,7 @@
 - [x] All endpoints return the standardized envelope; bad input → clean 400/429 with a user-safe message
 
 
-## 2026-12-03 — Phase 2 Step 6 in progress
+## 2026-12-03 — Phase 2 Step 6 completed
 - Created dedicated Neon project ai-slop-checker (Free organization, aws-us-east-2, PostgreSQL 17).
 - Created isolated production and preview branches; provisioned pooled application connection strings in Vercel without exposing them in source.
 - Applied versioned schema for site_scans, site_scan_pages, and site_scan_events; added lease expiry for safe worker retries.
@@ -35,4 +35,16 @@
 - Production and Preview database environment variables are set separately; Production has QStash credentials and canonical callback URL.
 - Local verification after review fixes: 57 smoke/API checks, 10 crawler tests, 12 Playwright E2E tests (including 429 retry and resume), TypeScript, ESLint, npm audit (0 vulnerabilities), and production build all passed. Neon include_text insert/claim behavior was verified on Preview.
 - Greptile review findings fixed: persist include_text for queued jobs; retry temporary status 429/5xx; retain scan IDs and expose Resume scan; correct the footer's storage disclosure.
-- PR #8 remains open for user review. Not merged or deployed. Daily QStash cleanup schedule and a live production QStash worker test remain after merge/deploy.
+- PR #8 was merged and deployed to Production. The daily QStash cleanup schedule is active. The live production worker was verified after deployment.
+
+
+## 2026-12-03 — Phase 2 Step 7 in progress
+- Rejected an in-process Vercel Chromium design during security review because it would execute untrusted website JavaScript too close to application runtime secrets.
+- Added a separate Docker-based Playwright renderer service. It runs as a non-root user with Chromium sandboxing and a dedicated seccomp profile; the browser process receives a minimal environment without the service bearer token.
+- The app validates DNS and sends a pinned public IP. The renderer maps only the requested hostname to that address and fails other hostname lookups closed.
+- Browser requests are limited to same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. Third-party hosts, IP-literal destinations, WebSockets, service workers, downloads, and state-changing requests are blocked.
+- The service handles one active render at a time, creates a fresh browser context per page, reuses a browser process only within the same scan session/host/IP, and closes it after the scan or idle timeout.
+- App rendering is optional and fail-safe: when the service is not configured or unavailable, the original static HTML is analyzed. Reports expose rendering availability, attempts, failures, and per-page render status.
+- Added separate service Docker/Compose files, an HTTPS + bearer-token deployment guide, service security tests, service TypeScript/audit checks in CI, and old-report compatibility in the UI.
+- Current local checks: main TypeScript, renderer TypeScript, ESLint, 57 smoke/API checks, 20 crawler/render/security tests, both dependency audits (0 vulnerabilities), production build, and 12/12 Playwright E2E tests pass. Vercel Preview and GitHub CI are pending. The Docker image was not built in the temporary workspace because no Docker runtime is available there; CI currently validates service source, dependencies, and seccomp JSON, with deployment validation still required.
+- GitHub review found four renderer issues: Chromium sandbox opt-in, render budget starting before discovery, same-scan render requests racing the single-slot service, and stalled browser calls retaining the slot. Fixed all four: enabled Chromium sandbox, start the budget at the first actual render, serialize rendering per scan, and add a server-side hard deadline with browser termination on timeout/client disconnect. Local checks rerun after fixes: TypeScript, renderer TypeScript, ESLint, 57 smoke/API checks, 20 crawler/render/security tests, 12 Playwright E2E tests, both dependency audits (0 vulnerabilities), and production build all pass. Pending: push review fixes to PR #9 and wait for fresh CI/re-review. The renderer service itself still needs deployment on the user's server and BROWSER_RENDERER_URL/BROWSER_RENDERER_TOKEN configuration; production remains unchanged.

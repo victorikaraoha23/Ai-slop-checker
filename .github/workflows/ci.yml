@@ -48,6 +48,18 @@ jobs:
       - name: TypeScript validation
         run: npm run typecheck
 
+      - name: Install isolated renderer dependencies
+        run: npm ci --prefix browser-renderer
+
+      - name: Isolated renderer TypeScript validation
+        run: npm run typecheck:renderer
+
+      - name: Audit isolated renderer dependencies
+        run: npm run audit:renderer
+
+      - name: Validate renderer seccomp profile
+        run: python -m json.tool browser-renderer/seccomp_profile.json > /dev/null
+
       - name: Unit and API tests
         run: npm test
 

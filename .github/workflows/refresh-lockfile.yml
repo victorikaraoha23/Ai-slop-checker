@@ -5,6 +5,7 @@ on:
     branches: [Update]
     paths:
       - package.json
+      - browser-renderer/package.json
 
 permissions:
   contents: write
@@ -28,15 +29,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Regenerate lockfile
-        run: npm install --package-lock-only --ignore-scripts
-      - name: Commit lockfile when changed
+      - name: Regenerate application and renderer lockfiles
         run: |
-          if ! git diff --quiet -- package-lock.json; then
+          npm install --package-lock-only --ignore-scripts
+          npm install --package-lock-only --ignore-scripts --prefix browser-renderer
+      - name: Commit lockfiles when changed
+        run: |
+          if ! git diff --quiet -- package-lock.json browser-renderer/package-lock.json; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: refresh npm lockfile"
+            git add package-lock.json browser-renderer/package-lock.json
+            git commit -m "chore: refresh npm lockfiles"
             git push origin HEAD:Update
             gh workflow run ci.yml --ref Update
           fi

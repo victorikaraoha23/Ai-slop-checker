@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedByRobots, crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
+import { crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
+import { allowedByRobots } from '../lib/site/robots';
 import { safeFetchPage } from '../lib/safe-fetch';
 import { aggregatePageAudits } from '../lib/site/report';
 
@@ -169,4 +170,85 @@ test('page audit aggregation deduplicates score while reporting prevalence', () 
   assert.deepEqual(repeated?.sampleUrls, ['https://example.com/', 'https://example.com/about']);
   assert.equal(result.findings.reduce((sum, finding) => sum + finding.points, 0), 8);
   assert.equal(result.goodMarks[0].affectedPages, 2);
+});
+
+test('crawler uses rendered HTML for link discovery and reports render coverage', async () => {
+  const fixtures: Record<string, string> = {
+    'https://example.com/robots.txt': 'User-agent: *\nAllow: /',
+    'https://example.com/': '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
+    'https://example.com/about': '<html><body><h1>About</h1><p>Static page content.</p></body></html>',
+  };
+  const requested: string[] = [];
+  const fakeFetch = async (url: string) => {
+    requested.push(url);
+    if (!(url in fixtures)) throw new Error('Fetch returned 404.');
+    return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
+  };
+  const result = await crawlWebsite('https://example.com/', {
+    maxPages: 5,
+    maxDepth: 1,
+    concurrency: 1,
+    renderPage: async (url, html) => url.endsWith('/')
+      ? {
+          html: '<html><head><title>Hydrated home page</title></head><body><h1>Hydrated home page</h1><a href="/about">About</a></body></html>',
+          attempted: true,
+          rendered: true,
+        }
+      : { html, attempted: false, rendered: false },
+  }, fakeFetch);
+  assert.ok(requested.includes('https://example.com/about'), 'links added by JavaScript rendering should be crawled');
+  assert.equal(result.pages.find(page => page.url === 'https://example.com/')?.rendered, true);
+  assert.equal(result.pages.find(page => page.url === 'https://example.com/')?.title, 'Hydrated home page');
+  assert.deepEqual(result.rendering, { enabled: true, attempted: 1, rendered: 1, failed: 0, skipped: 1 });
+});
+
+test('rendered redirects become the base for relative link discovery', async () => {
+  const fixtures: Record<string, string> = {
+    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /',
+    'https://example.com/': '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
+    'https://example.com/app/child': '<html><body><h1>Child</h1></body></html>',
+  };
+  const requested: string[] = [];
+  const fakeFetch = async (url: string) => {
+    requested.push(url);
+    if (!(url in fixtures)) throw new Error('Fetch returned 404.');
+    return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
+  };
+  await crawlWebsite('https://example.com/', {
+    maxPages: 3,
+    maxDepth: 1,
+    concurrency: 1,
+    renderPage: async () => ({
+      html: '<html><body><h1>Hydrated app</h1><a href="child">Child</a></body></html>',
+      attempted: true,
+      rendered: true,
+      finalUrl: 'https://example.com/app/',
+    }),
+  }, fakeFetch);
+  assert.ok(requested.includes('https://example.com/app/child'));
+});
+
+test('crawler rejects a rendered redirect outside the submitted host', async () => {
+  const fixtures: Record<string, string> = {
+    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /',
+    'https://example.com/': '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
+  };
+  const fakeFetch = async (url: string) => {
+    if (!(url in fixtures)) throw new Error('Fetch returned 404.');
+    return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
+  };
+  const result = await crawlWebsite('https://example.com/', {
+    maxPages: 2,
+    maxDepth: 1,
+    concurrency: 1,
+    renderPage: async () => ({
+      html: '<html><body><h1>Off-host content</h1><a href="https://evil.example/">Exit</a></body></html>',
+      attempted: true,
+      rendered: true,
+      finalUrl: 'https://evil.example/',
+    }),
+  }, fakeFetch);
+  assert.equal(result.rendering.rendered, 0);
+  assert.equal(result.rendering.failed, 1);
+  assert.equal(result.pages[0]?.rendered, false);
 });

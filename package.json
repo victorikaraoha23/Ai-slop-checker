@@ -2,18 +2,20 @@
   "name": "ai-slop-checker",
   "version": "1.0.0",
   "private": true,
-  "description": "A field instrument for machine-made websites — paste a link or drop a screenshot, get a slop verdict.",
+  "description": "A field instrument for machine-made websites \u2014 paste a link or drop a screenshot, get a slop verdict.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts",
+    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts",
     "test:e2e": "playwright test",
     "test:all": "npm test && npm run test:e2e",
     "audit": "npm audit --audit-level=high",
-    "security:check": "npm audit --audit-level=high"
+    "security:check": "npm audit --audit-level=high",
+    "typecheck:renderer": "npm run typecheck --prefix browser-renderer",
+    "audit:renderer": "npm audit --prefix browser-renderer --audit-level=high"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -29,7 +31,7 @@
     "tsx": "^4.23.15"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^20.12.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

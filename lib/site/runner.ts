@@ -1,6 +1,7 @@
 import { getOpenRouterConfig } from '@/lib/env';
 import { analyzeHtml } from '@/lib/analyze';
 import { crawlWebsite, type CrawlResult } from './crawl';
+import { createSafeBrowserRenderer, isJavascriptShell } from './render';
 import { aggregatePageAudits, type AggregatedFinding, type PageAudit } from './report';
 import { detectBuilders, siteVerdict } from './fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
@@ -21,7 +22,8 @@ export interface SiteScanReport {
       discovered: number; scanned: number; failed: number; skipped: number;
       coverage: number; complete: boolean; robotsTxt: CrawlResult['robotsTxt'];
       limits: CrawlResult['limits'];
-      pages: Array<{ url: string; depth: number; status: string; title?: string; error?: string }>;
+      rendering: CrawlResult['rendering'];
+      pages: Array<{ url: string; depth: number; status: string; title?: string; error?: string; rendered?: boolean; renderError?: string }>;
     };
     checkedAt: string;
   };
@@ -50,7 +52,7 @@ async function generateAiAnalysis(
       : 'No meaningful copy sample.';
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(3_500),
       headers: {
         Authorization: 'Bearer ' + config.apiKey,
         'Content-Type': 'application/json',
@@ -92,19 +94,33 @@ export async function runSiteScan(
   includeText = true,
 ): Promise<{ report: SiteScanReport; crawl: CrawlResult }> {
   const host = new URL(inputUrl).hostname.replace(/^www\./, '');
-  const crawl = await crawlWebsite(inputUrl, {
-    maxPages: 20,
-    maxDepth: 3,
-    concurrency: 3,
-    maxDurationMs: 14_000,
-    requestTimeoutMs: 3_500,
-    maxSitemaps: 3,
-    onProgress: (progress) => onProgress?.(
-      'crawling',
-      'Crawled ' + progress.scanned + ' of ' + progress.discovered + ' discovered pages.',
-      progress,
-    ),
-  });
+  const renderer = createSafeBrowserRenderer(inputUrl, { maxDurationMs: 7_000, maxPages: 3 });
+  let crawl: CrawlResult;
+  try {
+    crawl = await crawlWebsite(inputUrl, {
+      maxPages: 20,
+      maxDepth: 3,
+      concurrency: 3,
+      maxDurationMs: 15_000,
+      requestTimeoutMs: 3_000,
+      maxSitemaps: 3,
+      ...(renderer.enabled ? {
+        renderPage: async (url: string, html: string, robotsTxt: string, crawlDeadline: number) => {
+          if (isJavascriptShell(html)) {
+            await onProgress?.('rendering', 'Rendering JavaScript-driven page content in the isolated browser service.');
+          }
+          return renderer.renderPage(url, html, robotsTxt, crawlDeadline);
+        },
+      } : {}),
+      onProgress: (progress) => onProgress?.(
+        'crawling',
+        'Crawled ' + progress.scanned + ' of ' + progress.discovered + ' discovered pages.',
+        progress,
+      ),
+    });
+  } finally {
+    await renderer.close();
+  }
   const scannedPages = crawl.pages.filter(
     (page) => page.status === 'scanned' && typeof page.html === 'string',
   );
@@ -138,8 +154,12 @@ export async function runSiteScan(
   }
 
   await onProgress?.('reporting', 'Building evidence-backed report.', crawl);
+  const renderingSummary = crawl.rendering.enabled
+    ? crawl.rendering.rendered + ' rendered, ' + crawl.rendering.failed + ' failed, ' + crawl.rendering.skipped + ' skipped'
+    : 'disabled; static HTML only';
   const coverage = crawl.scanned + ' of ' + crawl.discovered + ' discovered pages scanned (' +
-    crawl.coverage + '%); ' + crawl.failed + ' failed and ' + crawl.skipped + ' skipped.';
+    crawl.coverage + '%); ' + crawl.failed + ' failed and ' + crawl.skipped + ' skipped. ' +
+    'JavaScript rendering: ' + renderingSummary + '.';
   const aiAnalysis = await generateAiAnalysis(host, designScore, findings, textAnalysis, coverage);
   const data: SiteScanReport['data'] = {
     host,
@@ -158,10 +178,12 @@ export async function runSiteScan(
       complete: crawl.complete,
       robotsTxt: crawl.robotsTxt,
       limits: crawl.limits,
-      pages: crawl.pages.map(({ url, depth, status, title, error }) => ({
-        url, depth, status,
+      rendering: crawl.rendering,
+      pages: crawl.pages.map(({ url, depth, status, title, error, rendered, renderError }) => ({
+        url, depth, status, rendered: rendered ?? false,
         ...(title ? { title } : {}),
         ...(error ? { error } : {}),
+        ...(renderError ? { renderError } : {}),
       })),
     },
     checkedAt: new Date().toISOString(),

@@ -140,8 +140,9 @@ test.describe('slopcheck forensic lab', () => {
               complete: false,
               robotsTxt: 'found',
               limits: { maxPages: 6, maxDepth: 2, concurrency: 3 },
+              rendering: { enabled: true, attempted: 1, rendered: 1, failed: 0, skipped: 1 },
               pages: [
-                { url: 'https://example.com/', depth: 0, status: 'scanned', title: 'Home' },
+                { url: 'https://example.com/', depth: 0, status: 'scanned', title: 'Home', rendered: true },
                 { url: 'https://example.com/about', depth: 1, status: 'scanned', title: 'About' },
               ],
             },
@@ -157,6 +158,7 @@ test.describe('slopcheck forensic lab', () => {
     await page.getByRole('button', { name: /Scan site/ }).click();
     await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(/2 of 3 discovered pages scanned/)).toBeVisible();
+    await expect(page.getByText(/JavaScript rendering: 1 page rendered/)).toBeVisible();
     await expect(page.locator('.report .ev h4')).toContainText('2/2 pages');
     await expect(page.getByText('https://example.com/about', { exact: true })).toBeVisible();
     await expect(page.getByText(/remaining pages were not audited/)).toBeVisible();
