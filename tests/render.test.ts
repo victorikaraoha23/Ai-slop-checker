@@ -31,16 +31,16 @@ test('missing Browser Run configuration keeps JavaScript pages on static HTML', 
 });
 
 test('Browser Run config requires a valid account ID and API token', () => {
-  assert.equal(getCloudflareBrowserRunConfig({} as NodeJS.ProcessEnv), null);
+  assert.equal(getCloudflareBrowserRunConfig({}), null);
   assert.equal(getCloudflareBrowserRunConfig({
     CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_API_TOKEN: 't'.repeat(48),
-  } as NodeJS.ProcessEnv)?.accountId, 'a'.repeat(32));
+  })?.accountId, 'a'.repeat(32));
   assert.throws(() => getCloudflareBrowserRunConfig({
     CLOUDFLARE_ACCOUNT_ID: 'not-an-account-id', CLOUDFLARE_API_TOKEN: 't'.repeat(48),
-  } as NodeJS.ProcessEnv), /account ID/);
+  }), /account ID/);
   assert.throws(() => getCloudflareBrowserRunConfig({
     CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_API_TOKEN: 'short',
-  } as NodeJS.ProcessEnv), /API token/);
+  }), /API token/);
 });
 
 test('render deadline is capped by the crawler deadline, including queued work', () => {
