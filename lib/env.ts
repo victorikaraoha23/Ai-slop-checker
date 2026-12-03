@@ -19,7 +19,7 @@ export interface CloudflareBrowserRunConfig {
   accountId: string;
   apiToken: string;
 }
-export function getCloudflareBrowserRunConfig(source: { CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string } = process.env): CloudflareBrowserRunConfig | null {
+export function getCloudflareBrowserRunConfig(source: Record<string, string | undefined> = process.env): CloudflareBrowserRunConfig | null {
   const accountId = source.CLOUDFLARE_ACCOUNT_ID?.trim();
   const apiToken = source.CLOUDFLARE_API_TOKEN?.trim();
   if (!accountId || !apiToken) return null;
