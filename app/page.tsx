@@ -112,6 +112,7 @@ export default function HomePage() {
       const progress = state.progress ?? {};
       const progressLabel = state.stage === 'crawling'
         ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
+        : state.stage === 'rendering' ? 'rendering JavaScript page content'
         : state.stage === 'analyzing' ? 'analyzing page evidence'
         : state.stage === 'reporting' ? 'building final report'
         : state.stage === 'retrying' ? 'retrying scan worker'

@@ -15,6 +15,8 @@ interface CrawlPage {
   status: 'scanned' | 'failed' | 'skipped';
   title?: string;
   error?: string;
+  rendered?: boolean;
+  renderError?: string;
 }
 interface CrawlSummary {
   discovered: number;
@@ -25,6 +27,7 @@ interface CrawlSummary {
   complete: boolean;
   robotsTxt: 'found' | 'missing' | 'unavailable';
   limits: { maxPages: number; maxDepth: number; concurrency: number };
+  rendering?: { enabled: boolean; attempted: number; rendered: number; failed: number; skipped: number };
   pages: CrawlPage[];
 }
 interface SiteReport {
@@ -80,6 +83,13 @@ export function SiteReport({ report }: { report: SiteReport }) {
           </p>
           <p className="fine">
             {report.crawl.failed} failed · {report.crawl.skipped} skipped · robots.txt {report.crawl.robotsTxt}.
+            {' '}{report.crawl.rendering
+              ? report.crawl.rendering.enabled
+                ? 'JavaScript rendering: ' + report.crawl.rendering.rendered + ' ' +
+                  (report.crawl.rendering.rendered === 1 ? 'page' : 'pages') + ' rendered' +
+                  (report.crawl.rendering.failed ? ' · ' + report.crawl.rendering.failed + ' render attempts failed' : '') + '.'
+                : 'Isolated browser renderer is not configured; this scan used static HTML only.'
+              : 'JavaScript rendering details were not recorded for this earlier scan.'}
             {' '}{report.crawl.complete
               ? 'The discovered crawl queue was completed.'
               : 'The scan stopped at its page or time budget; remaining pages were not audited.'}
@@ -88,11 +98,12 @@ export function SiteReport({ report }: { report: SiteReport }) {
             {report.crawl.pages.map((page) => (
               <li key={page.url}>
                 <b>{page.title || new URL(page.url).pathname || '/'}</b>
-                <em>{page.status}</em>
-                <span>{page.url}{page.error ? ' · ' + page.error : ''}</span>
+                <em>{page.rendered ? 'rendered' : page.status}</em>
+                <span>{page.url}{page.error ? ' · ' + page.error : ''}{page.renderError ? ' · render: ' + page.renderError : ''}</span>
               </li>
             ))}
           </ul>
+          <p className="fine">Rendering is limited to JavaScript-shell pages and blocks third-party network requests; external embeds and API-driven content may therefore remain unavailable.</p>
         </section>
       ) : null}
       <div className="lab-verdict">

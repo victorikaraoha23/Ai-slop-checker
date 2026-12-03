@@ -59,7 +59,7 @@ export function isBlockedIpAddress(ip: string): boolean {
     (w[0] === 0x3fff && (w[1] & 0xf000) === 0);
 }
 
-async function resolvePublicAddress(hostname: string, timeoutMs = 5000): Promise<{ address: string; family: number }> {
+export async function resolvePublicAddress(hostname: string, timeoutMs = 5000): Promise<{ address: string; family: number }> {
   const host = hostname.replace(/^\[|\]$/g, '');
   const literalFamily = isIP(host);
   if (literalFamily) {

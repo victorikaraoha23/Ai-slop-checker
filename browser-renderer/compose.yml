@@ -1,0 +1,34 @@
+services:
+  site-renderer:
+    build:
+      context: ..
+      dockerfile: browser-renderer/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      BROWSER_RENDERER_TOKEN: ${BROWSER_RENDERER_TOKEN:?Set BROWSER_RENDERER_TOKEN in the shell or .env file}
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      HOME: /tmp
+      TMPDIR: /tmp
+    ports:
+      - "127.0.0.1:8787:8080"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=512m,mode=1777
+    shm_size: 256m
+    mem_limit: 1g
+    cpus: 1
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./seccomp_profile.json
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 3s
+      retries: 3

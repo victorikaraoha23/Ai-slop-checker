@@ -1,5 +1,6 @@
 import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
+import { allowedByRobots } from './robots';
 
 export interface CrawlProgress {
   discovered: number;
@@ -18,6 +19,13 @@ export interface CrawlOptions {
   requestTimeoutMs?: number;
   maxSitemaps?: number;
   onProgress?: (progress: CrawlProgress) => Promise<void> | void;
+  renderPage?: (url: string, html: string, robotsTxt: string) => Promise<{
+    html: string;
+    attempted: boolean;
+    rendered: boolean;
+    finalUrl?: string;
+    error?: string;
+  }>;
 }
 export interface CrawledPage {
   url: string;
@@ -28,12 +36,15 @@ export interface CrawledPage {
   linksFound: number;
   html?: string;
   headers?: Record<string, string>;
+  rendered?: boolean;
+  renderError?: string;
 }
 export interface CrawlResult {
   startUrl: string; pages: CrawledPage[]; discovered: number; scanned: number;
   failed: number; skipped: number; coverage: number; sitemapUrls: string[];
   robotsTxt: 'found' | 'missing' | 'unavailable';
   limits: { maxPages: number; maxDepth: number; concurrency: number }; complete: boolean;
+  rendering: { enabled: boolean; attempted: number; rendered: number; failed: number; skipped: number };
 }
 type FetchResult = { url: string; html: string; headers: Record<string, string> };
 type Fetcher = (url: string, options?: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean; timeoutMs?: number }) => Promise<FetchResult>;
@@ -96,77 +107,6 @@ function sitemapDocument(xml: string): { type: 'index' | 'urlset' | 'unknown'; l
     }
   });
   return { type, locations };
-}
-
-type RobotsRule = { allow: boolean; pattern: string; order: number };
-type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
-
-/** Bounded wildcard matcher; avoids regex backtracking on untrusted robots.txt rules. */
-function robotsWildcardMatch(pattern: string, value: string, endAnchored: boolean): boolean {
-  let patternIndex = 0;
-  let valueIndex = 0;
-  let lastStar = -1;
-  let lastStarValueIndex = -1;
-
-  while (valueIndex < value.length) {
-    if (patternIndex === pattern.length && !endAnchored) return true;
-    if (patternIndex < pattern.length && pattern[patternIndex] === value[valueIndex]) {
-      patternIndex++;
-      valueIndex++;
-    } else if (patternIndex < pattern.length && pattern[patternIndex] === '*') {
-      lastStar = patternIndex++;
-      lastStarValueIndex = valueIndex;
-    } else if (lastStar !== -1) {
-      patternIndex = lastStar + 1;
-      valueIndex = ++lastStarValueIndex;
-    } else {
-      return false;
-    }
-  }
-
-  while (patternIndex < pattern.length && pattern[patternIndex] === '*') patternIndex++;
-  return patternIndex === pattern.length;
-}
-
-export function allowedByRobots(robots: string, pathname: string): boolean {
-  const groups: RobotsGroup[] = [];
-  let group: RobotsGroup | null = null;
-  let sawRule = false;
-  let order = 0;
-  for (const raw of robots.split(/\r?\n/)) {
-    const line = raw.split('#')[0].trim();
-    if (!line) continue;
-    const separator = line.indexOf(':');
-    if (separator < 0) continue;
-    const key = line.slice(0, separator).trim().toLowerCase();
-    const value = line.slice(separator + 1).trim();
-    if (key === 'user-agent') {
-      if (!group || sawRule) {
-        group = { agents: [], rules: [] };
-        groups.push(group);
-        sawRule = false;
-      }
-      group.agents.push(value.toLowerCase());
-    } else if ((key === 'allow' || key === 'disallow') && group && value) {
-      if (group.rules.length < 1000 && value.length <= 2048) group.rules.push({ allow: key === 'allow', pattern: value, order: order++ });
-      sawRule = true;
-    }
-  }
-
-  const specific = groups.filter(g => g.agents.some(agent => agent !== '*' && 'slopcheck'.includes(agent)));
-  const selected = specific.length
-    ? specific.filter(g => g.agents.some(agent => agent !== '*' && 'slopcheck'.includes(agent)))
-    : groups.filter(g => g.agents.includes('*'));
-  const rules = selected.flatMap(g => g.rules);
-  const matching = rules.filter(rule => {
-    const endAnchored = rule.pattern.endsWith('$');
-    const rawPattern = endAnchored ? rule.pattern.slice(0, -1) : rule.pattern;
-    if (rawPattern.length > 2048 || pathname.length > 8192) return false;
-    return robotsWildcardMatch(rawPattern, pathname, endAnchored);
-  });
-  matching.sort((a, b) => b.pattern.replace(/[\*$]/g, '').length - a.pattern.replace(/[\*$]/g, '').length ||
-    Number(b.allow) - Number(a.allow) || a.order - b.order);
-  return matching.length === 0 || matching[0].allow;
 }
 
 async function fetchWithBoundary(fetcher: Fetcher, url: string, origin: URL, allowNonHtml = true,
@@ -246,11 +186,12 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
   }
 
   const pages: CrawledPage[] = [];
+  const rendering = { enabled: Boolean(options.renderPage), attempted: 0, rendered: 0, failed: 0, skipped: 0 };
   if (robotsTxt === 'unavailable') {
     pages.push({ url: start.toString(), depth: 0, status: 'skipped',
       error: 'robots.txt unavailable; stopped conservatively', linksFound: 0 });
     return { startUrl: start.toString(), pages, discovered: 1, scanned: 0, failed: 0, skipped: 1,
-      coverage: 0, sitemapUrls: [], robotsTxt, limits, complete: true };
+      coverage: 0, sitemapUrls: [], robotsTxt, limits, complete: true, rendering };
   }
 
   const sitemapSeeds: string[] = [];
@@ -283,9 +224,52 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
           candidate => allowedByRobots(robots, candidate.pathname + candidate.search));
         const finalUrl = normalizePageUrl(response.url, origin);
         if (!finalUrl) throw new Error('Redirect left the submitted hostname.');
-        const extracted = pageLinks(response.html, new URL(response.url));
+        let html = response.html;
+        let rendered = false;
+        let renderError: string | undefined;
+        let linkBaseUrl = new URL(response.url);
+        if (options.renderPage) {
+          let renderAttemptCounted = false;
+          try {
+            const result = await options.renderPage(finalUrl.toString(), html, robots);
+            if (result.attempted) {
+              rendering.attempted++;
+              renderAttemptCounted = true;
+            }
+            if (result.rendered) {
+              const renderedFinalUrl = result.finalUrl ? new URL(result.finalUrl) : finalUrl;
+              const normalizedRenderedFinalUrl = normalizePageUrl(renderedFinalUrl.toString(), origin);
+              if (
+                !normalizedRenderedFinalUrl ||
+                !allowedByRobots(robots, renderedFinalUrl.pathname + renderedFinalUrl.search)
+              ) {
+                rendering.failed++;
+                renderError = 'Rendered redirect left the permitted crawl scope.';
+                rendering.skipped++;
+              } else {
+                html = result.html;
+                // Preserve the browser's trailing slash because it changes relative-link resolution.
+                linkBaseUrl = renderedFinalUrl;
+                rendered = true;
+                rendering.rendered++;
+              }
+            } else {
+              rendering.skipped++;
+            }
+            if (result.error) {
+              renderError = result.error.slice(0, 160);
+              if (result.attempted) rendering.failed++;
+            }
+          } catch (error) {
+            if (!renderAttemptCounted) rendering.attempted++;
+            rendering.failed++;
+            renderError = error instanceof Error ? error.message.slice(0, 160) : 'Browser rendering failed.';
+          }
+        }
+        const extracted = pageLinks(html, linkBaseUrl);
         return { page: { url: finalUrl.toString(), depth: item.depth, status: 'scanned' as const,
-          title: extracted.title, linksFound: extracted.links.length, html: response.html, headers: response.headers }, links: extracted.links };
+          title: extracted.title, linksFound: extracted.links.length, html, headers: response.headers,
+          rendered, ...(renderError ? { renderError } : {}) }, links: extracted.links };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Fetch failed';
         const blockedByRobots = message.toLowerCase().includes('disallowed by robots.txt') || message.toLowerCase().includes('crawl time budget exceeded');
@@ -324,5 +308,5 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
   const skipped = pages.filter(p => p.status === 'skipped').length;
   return { startUrl: start.toString(), pages, discovered, scanned, failed, skipped,
     coverage: discovered ? Math.round(scanned / discovered * 100) : 0,
-    sitemapUrls: sitemap.sitemapUrls, robotsTxt, limits, complete: queue.length === 0 };
+    sitemapUrls: sitemap.sitemapUrls, robotsTxt, limits, complete: queue.length === 0, rendering };
 }
