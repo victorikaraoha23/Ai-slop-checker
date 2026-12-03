@@ -1,69 +1,11 @@
+import { Client } from '@upstash/qstash';
 import { NextRequest } from 'next/server';
-import { getOpenRouterConfig } from '@/lib/env';
-import { analyzeHtml } from '@/lib/analyze';
-import { crawlWebsite } from '@/lib/site/crawl';
-import { aggregatePageAudits, type AggregatedFinding } from '@/lib/site/report';
-import { detectBuilders, siteVerdict } from '@/lib/site/fingerprints';
-import { analyzeText } from '@/lib/text/ensemble';
-import { extractVisibleText } from '@/lib/html';
-import { recommendations } from '@/lib/recommend';
-import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString, readBoundedJsonResponse } from '@/lib/api';
+import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString } from '@/lib/api';
+import { createSiteScan, failSiteScan, claimSiteScan, completeSiteScan, setQStashMessageId, updateSiteScanProgress } from '@/lib/site/store';
+import { runSiteScan } from '@/lib/site/runner';
+import { logSiteScanEvent } from '@/lib/site/log';
 
 export const maxDuration = 30;
-
-function mainContent(html: string, maxLength = 20_000): string {
-  return extractVisibleText(html, { excludeNavigation: true, maxLength });
-}
-
-async function generateAiAnalysis(
-  host: string,
-  score: number,
-  findings: AggregatedFinding[],
-  text: ReturnType<typeof analyzeText> | null,
-  coverage: string,
-): Promise<string | null> {
-  const config = getOpenRouterConfig();
-  if (!config) return null;
-  try {
-    const evidence = findings.slice(0, 8)
-      .map((f) => f.title + ' (found on ' + f.affectedPages + ' pages): ' + f.note)
-      .join('\n');
-    const copy = text
-      ? 'Experimental writing-style index: ' + text.verdict + ', ' + text.score + '/100 (always low confidence; not an authorship probability).'
-      : 'No meaningful copy sample.';
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(6_000),
-      headers: {
-        Authorization: 'Bearer ' + config.apiKey,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://ai-slop-checker.vercel.app',
-        'X-Title': 'slopcheck',
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are an expert website quality auditor. Write 3 short plain-text paragraphs: an evidence-based conclusion, the strongest observable issues, and one practical next step. Never infer whether content was written by a human or AI. The experimental writing-style index is not an authorship test or probability. Do not use markdown headings. Respect the stated page coverage and do not imply that unscanned pages were audited.',
-          },
-          {
-            role: 'user',
-            content: 'Site: ' + host + '\nObservable issue score: ' + score + '/100\nCoverage: ' + coverage + '\n' + copy + '\nEvidence:\n' + (evidence || 'No scored design/content findings.'),
-          },
-        ],
-        temperature: 0.2,
-        max_tokens: 280,
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const output = data?.choices?.[0]?.message?.content;
-    return typeof output === 'string' && output.trim() ? output.trim().slice(0, 1800) : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -76,93 +18,79 @@ export async function POST(req: NextRequest) {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl) && !/^https?:\/\//i.test(rawUrl)) {
       return jsonErr('Only public HTTP(S) website URLs are supported.', 400);
     }
-    const url = normalizeUrl(rawUrl);
+    let url: string;
+    try {
+      url = normalizeUrl(rawUrl);
+    } catch (error) {
+      return jsonErr(error instanceof Error ? error.message : 'Enter a valid public website URL.', 400);
+    }
     const host = new URL(url).hostname.replace(/^www\./, '');
-    const includeText = body.include_text !== false;
 
-    // The synchronous Vercel route has a strict time budget. This first
-    // integration deliberately scans a small, bounded sample; durable,
-    // larger scans will move to background jobs in the next infrastructure step.
-    const crawl = await crawlWebsite(url, {
-      maxPages: 6,
-      maxDepth: 2,
-      concurrency: 3,
-      maxDurationMs: 18_000,
-      requestTimeoutMs: 4_000,
-      maxSitemaps: 2,
-    });
-
-    const scannedPages = crawl.pages.filter(
-      (page) => page.status === 'scanned' && typeof page.html === 'string',
-    );
-    if (!scannedPages.length) {
-      const reason = crawl.robotsTxt === 'unavailable'
-        ? 'The scan could not safely verify robots.txt, so no pages were fetched. Try again later.'
-        : 'No pages could be scanned. The submitted page may be blocked by robots.txt or unavailable.';
-      return jsonErr(reason, 422);
+    if (!process.env.DATABASE_URL) {
+      return jsonErr('Persistent scan storage is not configured. Please try again later.', 503);
     }
 
-    const pageAudits = scannedPages.map((page) => {
-      const html = page.html ?? '';
-      const analysis = analyzeHtml(html);
-      return {
-        url: page.url,
-        findings: analysis.findings,
-        goodMarks: analysis.goodMarks,
-      };
-    });
-    const { findings, goodMarks } = aggregatePageAudits(pageAudits);
-
-    // Count each distinct finding once. Prevalence is reported separately so
-    // repeated site-wide defects do not inflate the score.
-    const points = findings.reduce((sum, finding) => sum + finding.points, 0);
-    const designScore = Math.max(0, Math.min(100, points));
-
-    const primaryPage = scannedPages.find((page) => page.depth === 0) ?? scannedPages[0];
-    const builders = detectBuilders(primaryPage.html ?? '', primaryPage.headers ?? {});
-
-    let textAnalysis: ReturnType<typeof analyzeText> | null = null;
-    if (includeText) {
-      const copy = scannedPages
-        .map((page) => mainContent(page.html ?? '', 5_000))
-        .filter((value) => value.split(/\s+/).filter(Boolean).length >= 12)
-        .join('\n\n')
-        .slice(0, 20_000);
-      if (copy.split(/\s+/).filter(Boolean).length >= 12) textAnalysis = analyzeText(copy);
+    const qstashToken = process.env.QSTASH_TOKEN;
+    const qstashUrl = process.env.QSTASH_URL;
+    const appBaseUrl = process.env.APP_BASE_URL;
+    const production = process.env.VERCEL_ENV === 'production' || (!process.env.VERCEL_ENV && process.env.NODE_ENV === 'production');
+    if (production && (!qstashToken || !qstashUrl || !appBaseUrl)) {
+      return jsonErr('Background scan processing is not configured. Please try again later.', 503);
     }
 
-    const coverage = crawl.scanned + ' of ' + crawl.discovered + ' discovered pages scanned (' +
-      crawl.coverage + '%); ' + crawl.failed + ' failed and ' + crawl.skipped + ' skipped.';
-    const aiAnalysis = await generateAiAnalysis(host, designScore, findings, textAnalysis, coverage);
+    const scanId = await createSiteScan(url, host, body.include_text !== false);
+    logSiteScanEvent('accepted', scanId, { host, mode: qstashToken && qstashUrl && appBaseUrl ? 'queued' : 'inline' });
 
-    return jsonOk({
-      host,
-      url: primaryPage.url,
-      site: { builders, verdict: siteVerdict(builders) },
-      design: { score: designScore, findings, goodMarks },
-      text: textAnalysis,
-      aiAnalysis,
-      plan: recommendations(findings),
-      crawl: {
-        discovered: crawl.discovered,
-        scanned: crawl.scanned,
-        failed: crawl.failed,
-        skipped: crawl.skipped,
-        coverage: crawl.coverage,
-        complete: crawl.complete,
-        robotsTxt: crawl.robotsTxt,
-        limits: crawl.limits,
-        pages: crawl.pages.map(({ url: pageUrl, depth, status, title, error }) => ({
-          url: pageUrl,
-          depth,
-          status,
-          ...(title ? { title } : {}),
-          ...(error ? { error } : {}),
-        })),
-      },
-      checkedAt: new Date().toISOString(),
-    });
-  } catch (err: unknown) {
-    return jsonErr(err instanceof Error ? err.message : 'Site scan failed.');
+    if (qstashToken && qstashUrl && appBaseUrl) {
+      try {
+        const base = new URL(appBaseUrl);
+        if (base.protocol !== 'https:') throw new Error('The configured application URL must use HTTPS.');
+        const client = new Client({ token: qstashToken, baseUrl: qstashUrl });
+        const message = await client.publishJSON({
+          url: new URL('/api/site/worker', base).toString(),
+          failureCallback: new URL('/api/site/failure?scanId=' + encodeURIComponent(scanId), base).toString(),
+          body: { scanId },
+          retries: 3,
+          retryDelay: '5000 * pow(2, retried)',
+          timeout: 25,
+          flowControl: { key: 'site-scan-workers', parallelism: 2, rate: 6, period: '1m' },
+          deduplicationId: 'site-scan-' + scanId,
+          label: 'site-scan',
+        });
+        try {
+          await setQStashMessageId(scanId, message.messageId);
+        } catch {
+          // The message is already durable in QStash; delivery can still complete the scan.
+        }
+        logSiteScanEvent('queued', scanId, { messageId: message.messageId });
+        return jsonOk({ scanId, status: 'queued' as const }, 202);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Could not enqueue the scan.';
+        await failSiteScan(scanId, message, true);
+        return jsonErr('The scan could not be queued. Please try again.', 503);
+      }
+    }
+
+    // Local development and protected Vercel previews can run a bounded
+    // inline scan. Production always requires the durable queue above.
+    const claim = await claimSiteScan(scanId);
+    if (!claim) return jsonErr('The scan could not be started.', 503);
+    try {
+      const { report, crawl } = await runSiteScan(
+        url,
+        (stage, message, progress) => updateSiteScanProgress(scanId, stage, message, progress),
+        claim.include_text,
+      );
+      await completeSiteScan(scanId, report, crawl);
+      logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
+      return jsonOk({ scanId, status: 'completed' as const, report: report.data });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Site scan failed.';
+      await failSiteScan(scanId, message, true);
+      logSiteScanEvent('failed', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
+      return jsonErr(message, 422);
+    }
+  } catch {
+    return jsonErr('Could not start the website scan. Please try again.', 500);
   }
 }

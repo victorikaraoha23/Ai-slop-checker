@@ -39,7 +39,7 @@ interface SiteReport {
   plan?: Recommendation[];
 }
 
-export function SiteLab({ onCheck, busy }: { onCheck: (url: string) => void; busy: boolean }) {
+export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck: (url: string) => void; onResume: () => void; resumeAvailable: boolean; busy: boolean }) {
   const [url, setUrl] = useState('');
   return (
     <form className="panel" onSubmit={(e) => { e.preventDefault(); onCheck(url.trim()); }}>
@@ -48,8 +48,9 @@ export function SiteLab({ onCheck, busy }: { onCheck: (url: string) => void; bus
           <span className="sr-only">Website link</span>
           <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" placeholder="yourwebsite.com" spellCheck={false} />
         </label>
-        <button className="go" type="submit" disabled={busy}>{busy ? 'Scanning…' : 'Scan site'}</button>
+        <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Scanning…' : resumeAvailable ? 'Resume saved scan first' : 'Scan site'}</button>
       </div>
+      {resumeAvailable ? <div className="row"><button className="quiet" type="button" onClick={onResume} disabled={busy}>Resume scan</button><p className="fine">A previous scan is still saved in this tab. Resume it instead of submitting another job.</p></div> : null}
     </form>
   );
 }

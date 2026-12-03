@@ -34,6 +34,7 @@ test('robots parser supports wildcard paths, grouped agents, specific groups and
 
 test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication and concurrency', async () => {
   const calls: string[] = [];
+  const progress: Array<{ scanned: number; discovered: number }> = [];
   let active = 0;
   let peak = 0;
   const fixtures: Record<string, string> = {
@@ -55,8 +56,13 @@ test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication an
     if (!(url in fixtures)) throw new Error('Fetch returned 404.');
     return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
   };
-  const result = await crawlWebsite('https://example.com/', { maxPages: 10, maxDepth: 1, concurrency: 2 }, fakeFetch);
+  const result = await crawlWebsite('https://example.com/', {
+    maxPages: 10, maxDepth: 1, concurrency: 2,
+    onProgress: value => { progress.push({ scanned: value.scanned, discovered: value.discovered }); },
+  }, fakeFetch);
   assert.equal(result.scanned, 2);
+  assert.ok(progress.length >= 1, 'crawler should emit progress after each completed batch');
+  assert.equal(progress.at(-1)?.scanned, 2);
   assert.equal(result.pages.some(p => p.url === 'https://example.com/about'), true);
   assert.equal(result.pages.filter(p => p.url === 'https://example.com/').length, 1);
   assert.equal(result.sitemapUrls.includes('https://example.com/child.xml'), true);

@@ -16,24 +16,26 @@
     "security:check": "npm audit --audit-level=high"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@upstash/qstash": "^2.13.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "mammoth": "^1.13.0",
     "next": "16.4.6",
+    "parse5": "^7.3.0",
     "pdfjs-dist": "^4.8.69",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tsx": "^4.23.15",
-    "parse5": "^7.3.0"
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",
     "@types/node": "^20.12.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^5.4.0",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.6"
+    "eslint-config-next": "16.4.6",
+    "typescript": "^5.4.0"
   },
   "engines": {
     "node": ">=22.0.0 <23.0.0"

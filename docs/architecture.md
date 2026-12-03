@@ -35,7 +35,7 @@ Keep domain analysis independent from HTTP request/response handling. Route hand
 - Return user-safe error messages; never expose stack traces, secrets, or provider payloads.
 - Apply explicit timeouts to outbound network and AI-provider requests.
 - Use the Upstash Redis distributed rate limiter; Production and Preview fail closed if Redis is unavailable.
-- Add request IDs and structured server-side logging before introducing asynchronous scan jobs.
+- The durable scan UUID doubles as the request ID; scan lifecycle events are persisted in Neon and emitted as structured JSON logs.
 
 ## 5. Security controls currently implemented
 
@@ -139,7 +139,7 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 - Robots.txt Allow/Disallow rules are honored for the `slopcheck` user agent. If robots.txt cannot be checked (other than a confirmed 404/410), crawling stops conservatively.
 - Defaults: 30 pages, depth 3, concurrency 3. Hard ceilings: 50 pages, depth 5, concurrency 4. Fetches retain the existing 600 KB and 15-second bounds.
 - Results include discovered/scanned/failed/skipped counts, coverage, sitemap sources, robots availability, applied limits, and queue completion.
-- The crawler service is integrated into /api/site by Phase 2, Step 5 (see section 15). The route still uses a deliberately small synchronous crawl budget; durable background jobs and persistence are not yet implemented.
+- The crawler service is integrated into /api/site by Phase 2, Step 5 (see section 15). The initial integration used a deliberately small synchronous crawl budget; durable background jobs and persistence are implemented in Phase 2, Step 6 (see section 16).
 
 
 ## 15. Bounded whole-site scan integration (Phase 2, Step 5)
@@ -150,4 +150,18 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 - Page findings are deduplicated by detector ID. A repeated issue increases the reported affected-page count and sample URLs, not the score; the same defect is not counted once per page.
 - The report includes discovered/scanned/failed/skipped counts, coverage, robots status, queue completion, and per-page status. It never returns fetched HTML to the browser.
 - If no page can be safely scanned, the endpoint returns a clear error instead of presenting an empty scan as a clean result.
-- The first version uses a small synchronous sample to fit the existing Vercel route budget. It is not a substitute for the planned durable background-job workflow; large sites, long crawls, JavaScript-rendered content, and persistent scan history remain out of scope until those capabilities are implemented.
+- The first version used a small synchronous sample to fit the existing Vercel route budget. Phase 2, Step 6 replaces the production path with durable QStash jobs and persistent Neon scan records; see section 16.
+
+
+## 16. Persistent scan jobs and report storage (Phase 2, Step 6)
+
+- Scan persistence uses a dedicated Neon PostgreSQL project named ai-slop-checker in the existing Vikara organization. Production and Preview use separate Neon branches and pooled connection strings; the application never connects with a privileged owner role.
+- SQL migrations are versioned under db/migrations/ and were tested on temporary Neon branches before being applied to the production database branch.
+- site_scans stores the target, state, stage, counts, coverage, retry count, worker lease, report JSON, timestamps, and 30-day expiry. site_scan_pages stores page-level status and structured findings without retaining fetched HTML. site_scan_events records durable stage/progress events.
+- Production /api/site creates a scan row (including the user's include_text preference) and publishes a QStash message. The signed /api/site/worker endpoint claims the scan with a 35-second lease, performs the bounded crawl and analysis, then stores the report and page evidence. QStash retries transient failures; the worker is idempotent for completed scans and concurrent deliveries. QStash flow control caps the worker pool at two active scans and six activations per minute. A signed failure callback marks jobs failed if all delivery retries are exhausted.
+- The worker is deliberately bounded to 20 pages, depth 3, concurrency 3, a 14-second crawl budget, 3.5-second request timeout, three sitemap documents, and a five-second AI summary timeout so it fits the current 30-second Vercel function budget. Larger or rendered crawls require a later chunked workflow.
+- GET /api/site/[scanId] exposes status, progress, events, and the completed report to the holder of the high-entropy scan UUID. It applies a separate 180-requests-per-minute rate limit. The browser backs off on 429/5xx responses and retains the scan ID in session storage so a user can resume tracking after a long wait or page reload. Treat scan IDs as bearer access tokens; do not publish them.
+- Local development and protected Vercel Preview can use a bounded inline fallback when QStash is not configured. Production fails closed if the database, queue token, or canonical app URL is missing.
+- site_scans.expires_at is 30 days. The signed /api/site/cleanup endpoint deletes expired scans; its daily QStash schedule must be enabled after this code is merged and deployed.
+- Environment variables are server-only: DATABASE_URL, QSTASH_TOKEN, QSTASH_URL, QSTASH_CURRENT_SIGNING_KEY, QSTASH_NEXT_SIGNING_KEY, and APP_BASE_URL. Never prefix them with NEXT_PUBLIC_ or commit values.
+- The scan pipeline persists reports and page-level findings only. Raw fetched HTML is held in worker memory for analysis and is not stored in Neon or returned to the browser.
