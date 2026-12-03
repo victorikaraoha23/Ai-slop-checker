@@ -24,6 +24,8 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'shot', label: 'Screenshot' },
 ];
 const CAP = 'Sensor array live. Every input gets dissected: markup, prose, pixels.';
+const SITE_SCAN_STORAGE_KEY = 'slopcheck:active-site-scan';
+const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
 export default function HomePage() {
   const [tab, setTab] = useState<Tab>('site');
@@ -32,6 +34,7 @@ export default function HomePage() {
   const [log, setLog] = useState<{ label: string; hit: boolean }[]>([]);
   const [result, setResult] = useState<UiResult | null>(null);
   const [siteReport, setSiteReport] = useState<Parameters<typeof SiteReport>[0]['report'] | null>(null);
+  const [activeScanId, setActiveScanId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [showOrig, setShowOrig] = useState(false);
   const [critic, setCritic] = useState<string | null>(null);
@@ -39,6 +42,18 @@ export default function HomePage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvasRef.current) return drawBlobField(canvasRef.current);
+  }, []);
+  useEffect(() => {
+    try {
+      const savedScanId = window.sessionStorage.getItem(SITE_SCAN_STORAGE_KEY);
+      if (savedScanId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedScanId)) {
+        window.setTimeout(() => setActiveScanId(savedScanId), 0);
+      } else if (savedScanId) {
+        window.sessionStorage.removeItem(SITE_SCAN_STORAGE_KEY);
+      }
+    } catch {
+      // Session storage can be disabled; current-page scan tracking still works.
+    }
   }, []);
   useEffect(() => {
     const el = document.getElementById('scoreArt') as HTMLCanvasElement | null;
@@ -51,6 +66,72 @@ export default function HomePage() {
     setResult(null); setSiteReport(null); setCritic(null);
     setLog([]); setError(''); setShowOrig(false);
   }
+  function saveActiveScan(scanId: string | null) {
+    setActiveScanId(scanId);
+    try {
+      if (scanId) window.sessionStorage.setItem(SITE_SCAN_STORAGE_KEY, scanId);
+      else window.sessionStorage.removeItem(SITE_SCAN_STORAGE_KEY);
+    } catch {
+      // Keep the in-memory scan handle even when session storage is unavailable.
+    }
+  }
+  async function waitForSiteScan(scanId: string) {
+    let lastProgress = '';
+    let delayMs = 2500;
+    const deadline = Date.now() + SITE_SCAN_POLL_WINDOW_MS;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+      let statusResponse: Response;
+      try {
+        statusResponse = await fetch('/api/site/' + encodeURIComponent(scanId), { cache: 'no-store' });
+      } catch {
+        delayMs = Math.min(delayMs * 2, 15000);
+        continue;
+      }
+      if (statusResponse.status === 429 || statusResponse.status >= 500) {
+        const retryAfter = Number(statusResponse.headers.get('retry-after'));
+        delayMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 30000)
+          : Math.min(delayMs * 2, 15000);
+        continue;
+      }
+      if (statusResponse.status === 404) {
+        saveActiveScan(null);
+        throw new Error('This saved scan is no longer available. Start a new scan.');
+      }
+      const statusData = await statusResponse.json();
+      if (!statusResponse.ok || !statusData?.ok) {
+        throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
+      }
+      const state = statusData.data;
+      if (state.status === 'completed' && state.report) return state.report;
+      if (state.status === 'failed') {
+        saveActiveScan(null);
+        throw new Error(state.error ?? 'The website scan failed.');
+      }
+      const progress = state.progress ?? {};
+      const progressLabel = state.stage === 'crawling'
+        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
+        : state.stage === 'analyzing' ? 'analyzing page evidence'
+        : state.stage === 'reporting' ? 'building final report'
+        : state.stage === 'retrying' ? 'retrying scan worker'
+        : 'scan ' + (state.stage ?? 'queued');
+      if (progressLabel !== lastProgress) {
+        trace(progressLabel, false);
+        lastProgress = progressLabel;
+      }
+      delayMs = 2500;
+    }
+    throw new Error('This scan is still processing. Its ID is saved in this tab; choose “Resume scan” to keep tracking it without creating another scan.');
+  }
+  function showSiteReport(rep: NonNullable<Parameters<typeof SiteReport>[0]['report']>) {
+    rep.site.builders.forEach((b: { builder: string }) => trace(b.builder.toLowerCase(), true));
+    rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
+    trace('observable issues ' + rep.design.score + '/100', rep.design.score >= 35);
+    setSiteReport(rep);
+    if (rep.url) setPreview('https://image.thum.io/get/width/1200/crop/900/noanimate/' + encodeURIComponent(rep.url));
+    setTimeout(() => document.getElementById('sitereport')?.scrollIntoView({ behavior: 'smooth' }), 60);
+  }
   async function checkSite(url: string) {
     if (!url) { setError('Paste a URL first.'); return; }
     clear(); setBusy(true);
@@ -62,44 +143,32 @@ export default function HomePage() {
       let rep = d.data?.report ?? null;
       const scanId = d.data?.scanId;
       if (!rep && typeof scanId === 'string') {
+        saveActiveScan(scanId);
         trace('scan queued', false);
-        let lastProgress = '';
-        for (let attempt = 0; attempt < 180; attempt++) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1500));
-          const statusResponse = await fetch('/api/site/' + encodeURIComponent(scanId), { cache: 'no-store' });
-          const statusData = await statusResponse.json();
-          if (!statusResponse.ok || !statusData?.ok) {
-            throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
-          }
-          const state = statusData.data;
-          if (state.status === 'completed' && state.report) {
-            rep = state.report;
-            break;
-          }
-          if (state.status === 'failed') throw new Error(state.error ?? 'The website scan failed.');
-          const progress = state.progress ?? {};
-          const progressLabel = state.stage === 'crawling'
-            ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
-            : state.stage === 'analyzing' ? 'analyzing page evidence'
-            : state.stage === 'reporting' ? 'building final report'
-            : state.stage === 'retrying' ? 'retrying scan worker'
-            : 'scan ' + (state.stage ?? 'queued');
-          if (progressLabel !== lastProgress) {
-            trace(progressLabel, false);
-            lastProgress = progressLabel;
-          }
-        }
-        if (!rep) throw new Error('The scan is taking longer than expected. You can retry shortly.');
+        rep = await waitForSiteScan(scanId);
       }
       if (!rep) throw new Error('The scan returned no report.');
-      rep.site.builders.forEach((b: { builder: string }) => trace(b.builder.toLowerCase(), true));
-      rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
-      trace(`observable issues ${rep.design.score}/100`, rep.design.score >= 35);
-      setSiteReport(rep);
-      setPreview(`https://image.thum.io/get/width/1200/crop/900/noanimate/${encodeURIComponent(url)}`);
+      saveActiveScan(null);
+      showSiteReport(rep);
       setBusy(false);
-      setTimeout(() => document.getElementById('sitereport')?.scrollIntoView({ behavior: 'smooth' }), 60);
-    } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : 'Scan failed.'); }
+    } catch (e) {
+      setBusy(false);
+      setError(e instanceof Error ? e.message : 'Scan failed.');
+    }
+  }
+  async function resumeSiteScan() {
+    if (!activeScanId) return;
+    clear(); setBusy(true);
+    trace('resuming saved scan', false);
+    try {
+      const rep = await waitForSiteScan(activeScanId);
+      saveActiveScan(null);
+      showSiteReport(rep);
+      setBusy(false);
+    } catch (e) {
+      setBusy(false);
+      setError(e instanceof Error ? e.message : 'Could not resume scan.');
+    }
   }
   async function onShot(file: File) {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setError('PNG, JPG or WebP only.'); return; }
@@ -247,7 +316,7 @@ export default function HomePage() {
                   onClick={() => { setTab(t.id); clear(); setPreview(null); }}>{t.label}</button>
               ))}
             </div>
-            {tab === 'site' ? <SiteLab onCheck={(u) => void checkSite(u)} busy={busy} /> : null}
+            {tab === 'site' ? <SiteLab onCheck={(u) => void checkSite(u)} onResume={() => void resumeSiteScan()} resumeAvailable={Boolean(activeScanId)} busy={busy} /> : null}
             {tab === 'text' ? <TextLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
             {tab === 'doc' ? <DocLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
             {tab === 'shot' ? <ShotUploader onFile={(f) => void onShot(f)} /> : null}
@@ -320,7 +389,7 @@ export default function HomePage() {
       </div>
       <footer>
         <span>slop/check — a forensic lab for machine-made content.</span>
-        <span>Four instruments · 8 text engines · 25 design detectors. Nothing is stored.</span>
+        <span>Site URLs, reports and page findings are stored for up to 30 days; fetched HTML is not retained. Text, document and screenshot inputs are not saved.</span>
       </footer>
     </div>
   );

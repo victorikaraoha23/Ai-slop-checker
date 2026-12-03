@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
         ...(progress ? { scanned: progress.scanned, discovered: progress.discovered } : {}),
       });
       return updateSiteScanProgress(scanId, stage, message, progress);
-    });
+    }, claim.include_text);
     await completeSiteScan(scanId, report, crawl);
     logSiteScanEvent('completed', scanId, { durationMs: Date.now() - startedAt, scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
     return NextResponse.json({ ok: true, status: 'completed' });

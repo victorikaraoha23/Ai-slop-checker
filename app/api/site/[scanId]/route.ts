@@ -9,7 +9,7 @@ export async function GET(
   context: { params: Promise<{ scanId: string }> },
 ) {
   try {
-    const rate = await rateLimit('site-status:' + clientIp(req), 90);
+    const rate = await rateLimit('site-status:' + clientIp(req), 180);
     if (rate.unavailable) return jsonErr('Scan status service is temporarily unavailable.', 503);
     if (!rate.allowed) return jsonErr('Too many status checks. Please wait a moment.', 429);
 

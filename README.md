@@ -81,4 +81,4 @@ The repository's method notes reference research published with [SlopTotal](http
 
 ## Persistent website scans
 
-Website scans are queued through Upstash QStash in production and persisted in Neon PostgreSQL. The browser polls a private scan ID for crawl progress and retrieves the completed evidence-backed report. Page findings and report metadata are retained for 30 days; fetched HTML is not stored. Local development and protected Preview environments can run a bounded inline scan when QStash is not configured.
+Website scans are queued through Upstash QStash in production and persisted in Neon PostgreSQL. The browser polls a private scan ID for crawl progress and retrieves the completed evidence-backed report. If the queue is busy or the page is reopened, the same scan can be resumed without creating a duplicate job. Page findings and report metadata are retained for 30 days; fetched HTML is not stored. Local development and protected Preview environments can run a bounded inline scan when QStash is not configured.

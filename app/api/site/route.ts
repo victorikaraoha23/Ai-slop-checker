@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       return jsonErr('Background scan processing is not configured. Please try again later.', 503);
     }
 
-    const scanId = await createSiteScan(url, host);
+    const scanId = await createSiteScan(url, host, body.include_text !== false);
     logSiteScanEvent('accepted', scanId, { host, mode: qstashToken && qstashUrl && appBaseUrl ? 'queued' : 'inline' });
 
     if (qstashToken && qstashUrl && appBaseUrl) {
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
       const { report, crawl } = await runSiteScan(
         url,
         (stage, message, progress) => updateSiteScanProgress(scanId, stage, message, progress),
-        body.include_text !== false,
+        claim.include_text,
       );
       await completeSiteScan(scanId, report, crawl);
       logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });

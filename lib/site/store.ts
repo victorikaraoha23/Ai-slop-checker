@@ -9,15 +9,16 @@ export interface ScanRecord {
   status: 'queued' | 'running' | 'completed' | 'failed';
   stage: string;
   attempts: number;
+  include_text: boolean;
   lease_expires_at: string | null;
 }
 
-export async function createSiteScan(url: string, host: string): Promise<string> {
+export async function createSiteScan(url: string, host: string, includeText = true): Promise<string> {
   const sql = getSiteDatabase();
   const rows = await sql`
     WITH created AS (
-      INSERT INTO site_scans (target_url, host)
-      VALUES (${url}, ${host})
+      INSERT INTO site_scans (target_url, host, include_text)
+      VALUES (${url}, ${host}, ${includeText})
       RETURNING id
     )
     INSERT INTO site_scan_events (scan_id, stage, message)
@@ -51,7 +52,7 @@ export async function claimSiteScan(scanId: string): Promise<ScanRecord | null> 
     WHERE id = ${scanId}::uuid
       AND status IN ('queued', 'running')
       AND (lease_expires_at IS NULL OR lease_expires_at < now())
-    RETURNING id, target_url, host, status, stage, attempts, lease_expires_at
+    RETURNING id, target_url, host, status, stage, attempts, include_text, lease_expires_at
   `;
   return (rows[0] as ScanRecord | undefined) ?? null;
 }

@@ -33,5 +33,6 @@
 - Configured existing free Upstash QStash US East 1 region for signed production worker delivery, with a regional API URL, exponential retries, two-worker concurrency cap, six activations/minute, and signed failure callback. No plan upgrade or paid add-on.
 - Added async scan creation, worker leases, page/report/event persistence, status polling, signed failure/cleanup endpoints, 30-day expiry, structured JSON lifecycle logs, and browser progress polling.
 - Production and Preview database environment variables are set separately; Production has QStash credentials and canonical callback URL.
-- Local verification: 57 smoke/API checks, 10 crawler tests, 11 Playwright E2E tests, TypeScript, ESLint, npm audit (0 vulnerabilities), and production build all passed. Neon SQL integration patterns were exercised on the isolated Preview branch.
-- Not merged or deployed from this phase. Daily QStash cleanup schedule and a live production QStash worker test remain after merge/deploy.
+- Local verification after review fixes: 57 smoke/API checks, 10 crawler tests, 12 Playwright E2E tests (including 429 retry and resume), TypeScript, ESLint, npm audit (0 vulnerabilities), and production build all passed. Neon include_text insert/claim behavior was verified on Preview.
+- Greptile review findings fixed: persist include_text for queued jobs; retry temporary status 429/5xx; retain scan IDs and expose Resume scan; correct the footer's storage disclosure.
+- PR #8 remains open for user review. Not merged or deployed. Daily QStash cleanup schedule and a live production QStash worker test remain after merge/deploy.

@@ -87,6 +87,14 @@ test.describe('slopcheck forensic lab', () => {
       statusPolls++;
       if (statusPolls === 1) {
         await route.fulfill({
+          status: 429,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, error: 'Rate limited' }),
+        });
+        return;
+      }
+      if (statusPolls === 2) {
+        await route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ ok: true, data: { scanId, status: 'running', stage: 'crawling', progress: { scanned: 1, discovered: 2 } } }),
@@ -147,11 +155,58 @@ test.describe('slopcheck forensic lab', () => {
     await page.getByRole('tab', { name: 'Site URL' }).click();
     await page.getByPlaceholder('yourwebsite.com').fill('https://example.com');
     await page.getByRole('button', { name: /Scan site/ }).click();
-    await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(/2 of 3 discovered pages scanned/)).toBeVisible();
     await expect(page.locator('.report .ev h4')).toContainText('2/2 pages');
     await expect(page.getByText('https://example.com/about', { exact: true })).toBeVisible();
     await expect(page.getByText(/remaining pages were not audited/)).toBeVisible();
+    expect(statusPolls).toBe(3);
+  });
+
+  test('Site tab: resumes a saved scan after the page is reopened', async ({ page }) => {
+    const scanId = '11111111-1111-4111-8111-111111111111';
+    await page.addInitScript((id) => sessionStorage.setItem('slopcheck:active-site-scan', id), scanId);
+    let createRequests = 0;
+    await page.route('**/api/site', async (route) => {
+      createRequests++;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false }) });
+    });
+    await page.route('**/api/site/' + scanId, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          data: {
+            scanId,
+            status: 'completed',
+            report: {
+              host: 'example.com',
+              url: 'https://example.com/',
+              site: { builders: [], verdict: 'No known builder markers detected.' },
+              design: { score: 0, findings: [], goodMarks: [] },
+              text: null,
+              aiAnalysis: null,
+              plan: [],
+              crawl: {
+                discovered: 1, scanned: 1, failed: 0, skipped: 0,
+                coverage: 100, complete: true, robotsTxt: 'missing',
+                limits: { maxPages: 20, maxDepth: 3, concurrency: 3 },
+                pages: [{ url: 'https://example.com/', depth: 0, status: 'scanned', title: 'Example' }],
+              },
+              checkedAt: '2026-12-03T00:00:00.000Z',
+            },
+          },
+        }),
+      });
+    });
+    await page.goto('/');
+    await page.getByRole('tab', { name: 'Site URL' }).click();
+    await expect(page.getByRole('button', { name: 'Resume scan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Resume scan' }).click();
+    await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 10000 });
+    expect(createRequests).toBe(0);
+    await expect(page.locator('footer')).toContainText(/stored for up to 30 days/);
   });
 
   test('Site tab: invalid URL shows error, private blocked', async ({ page }) => {
