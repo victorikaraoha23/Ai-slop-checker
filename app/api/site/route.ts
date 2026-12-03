@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
 
     const pageAudits = scannedPages.map((page) => {
       const html = page.html ?? '';
-      const analysis = analyzeHtml(html, mainContent(html, 5_000));
+      const analysis = analyzeHtml(html);
       return {
         url: page.url,
         findings: analysis.findings,
