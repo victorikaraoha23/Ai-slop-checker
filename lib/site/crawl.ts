@@ -19,7 +19,7 @@ export interface CrawlOptions {
   requestTimeoutMs?: number;
   maxSitemaps?: number;
   onProgress?: (progress: CrawlProgress) => Promise<void> | void;
-  renderPage?: (url: string, html: string, robotsTxt: string) => Promise<{
+  renderPage?: (url: string, html: string, robotsTxt: string, crawlDeadline: number) => Promise<{
     html: string;
     attempted: boolean;
     rendered: boolean;
@@ -231,7 +231,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
         if (options.renderPage) {
           let renderAttemptCounted = false;
           try {
-            const result = await options.renderPage(finalUrl.toString(), html, robots);
+            const result = await options.renderPage(finalUrl.toString(), html, robots, deadline);
             if (result.attempted) {
               rendering.attempted++;
               renderAttemptCounted = true;

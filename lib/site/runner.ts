@@ -105,11 +105,11 @@ export async function runSiteScan(
       requestTimeoutMs: 3_000,
       maxSitemaps: 3,
       ...(renderer.enabled ? {
-        renderPage: async (url: string, html: string, robotsTxt: string) => {
+        renderPage: async (url: string, html: string, robotsTxt: string, crawlDeadline: number) => {
           if (isJavascriptShell(html)) {
             await onProgress?.('rendering', 'Rendering JavaScript-driven page content in the isolated browser service.');
           }
-          return renderer.renderPage(url, html, robotsTxt);
+          return renderer.renderPage(url, html, robotsTxt, crawlDeadline);
         },
       } : {}),
       onProgress: (progress) => onProgress?.(

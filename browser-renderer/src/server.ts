@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { timingSafeEqual } from 'node:crypto';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { browserRequestAllowed, hostResolverRules, validateRenderInput } from './security';
+import { launchBrowserWithCancellation } from './lifecycle';
 
 const PORT = Math.max(1, Math.min(65535, Number(process.env.PORT ?? 8080)));
 const TOKEN = process.env.BROWSER_RENDERER_TOKEN ?? '';
@@ -56,7 +57,8 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-async function getBrowser(sessionId: string, host: string, pinnedAddress: string): Promise<Browser> {
+async function getBrowser(sessionId: string, host: string, pinnedAddress: string, signal: AbortSignal): Promise<Browser> {
+  if (signal.aborted) throw new Error('Renderer request was cancelled.');
   if (
     cachedBrowser &&
     cachedBrowser.sessionId === sessionId &&
@@ -73,8 +75,9 @@ async function getBrowser(sessionId: string, host: string, pinnedAddress: string
     await previous.close().catch(() => undefined);
   }
 
+  if (signal.aborted) throw new Error('Renderer request was cancelled.');
   const rules = hostResolverRules(host, pinnedAddress);
-  const browser = await chromium.launch({
+  const browser = await launchBrowserWithCancellation(() => chromium.launch({
     headless: true,
     chromiumSandbox: true,
     timeout: 2_000,
@@ -91,16 +94,16 @@ async function getBrowser(sessionId: string, host: string, pinnedAddress: string
       PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/ms-playwright',
       TMPDIR: '/tmp',
     },
-  });
+  }), signal);
   cachedBrowser = { sessionId, host, pinnedAddress, browser, lastUsed: Date.now() };
   return browser;
 }
 
-async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>) {
+async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, signal: AbortSignal) {
   let context: BrowserContext | null = null;
   let page: Page | null = null;
   try {
-    const browser = await getBrowser(input.sessionId, input.host, input.pinnedAddress);
+    const browser = await getBrowser(input.sessionId, input.host, input.pinnedAddress, signal);
     context = await browser.newContext({
       javaScriptEnabled: true,
       serviceWorkers: 'block',
@@ -168,7 +171,7 @@ async function render(input: ReturnType<typeof validateRenderInput>, signal: Abo
     deadlineTimer = setTimeout(() => reject(new Error('Renderer exceeded its 5.5-second hard deadline.')), 5_500);
     deadlineTimer.unref();
   });
-  const work = renderWithBrowser(input);
+  const work = renderWithBrowser(input, signal);
   try {
     return await Promise.race([work, abortPromise, deadlinePromise]);
   } catch (error) {
@@ -178,6 +181,9 @@ async function render(input: ReturnType<typeof validateRenderInput>, signal: Abo
       cachedBrowser = null;
       await browser.close().catch(() => undefined);
     }
+    // Keep ownership of the single render slot until a pending launch has either
+    // completed and been closed by launchBrowserWithCancellation, or failed.
+    await work.catch(() => undefined);
     throw error;
   } finally {
     if (deadlineTimer) clearTimeout(deadlineTimer);

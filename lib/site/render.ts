@@ -58,6 +58,10 @@ async function readBoundedResponse(response: Response): Promise<string> {
   return new TextDecoder().decode(joined);
 }
 
+export function getBoundedRenderDeadline(now: number, budgetMs: number, crawlDeadline: number, existingDeadline: number | null = null): number {
+  return Math.min(existingDeadline ?? now + budgetMs, crawlDeadline);
+}
+
 export function createSafeBrowserRenderer(
   inputUrl: string,
   options: { maxDurationMs?: number; maxPages?: number } = {},
@@ -77,12 +81,12 @@ export function createSafeBrowserRenderer(
   let attempted = 0;
   const sessionId = randomUUID();
 
-  async function performRenderPage(url: string, html: string, robotsTxt: string): Promise<RenderPageResult> {
+  async function performRenderPage(url: string, html: string, robotsTxt: string, crawlDeadline: number): Promise<RenderPageResult> {
     if (!isJavascriptShell(html)) return { html, attempted: false, rendered: false };
     if (!config) {
       return { html, attempted: false, rendered: false, error: 'Isolated browser renderer is not configured; static HTML retained.' };
     }
-    if (deadline === null) deadline = Date.now() + renderBudgetMs;
+    deadline = getBoundedRenderDeadline(Date.now(), renderBudgetMs, crawlDeadline, deadline);
     if (attempted >= maxPages || Date.now() >= deadline) {
       return { html, attempted: false, rendered: false, error: 'JavaScript rendering budget reached; static HTML retained.' };
     }
@@ -97,15 +101,17 @@ export function createSafeBrowserRenderer(
       if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000) {
         throw new Error('robots.txt exceeds the isolated renderer limit; static HTML retained.');
       }
-      const pinned = await resolvePublicAddress(host, Math.min(2_000, remaining));
+      const pinned = await resolvePublicAddress(host, Math.min(2_000, Math.max(1, remaining)));
+      const requestRemaining = deadline - Date.now();
+      if (requestRemaining < 500) throw new Error('JavaScript rendering time budget exhausted.');
       const response = await fetch(config.url + '/render', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId, url: target.toString(), host, pinnedAddress: pinned.address, robotsTxt,
-          timeoutMs: Math.min(MAX_PAGE_RENDER_MS, Math.max(250, deadline - Date.now())),
+          timeoutMs: Math.min(MAX_PAGE_RENDER_MS, requestRemaining),
         }),
-        signal: AbortSignal.timeout(Math.min(MAX_PAGE_RENDER_MS + 2_800, Math.max(250, deadline - Date.now()))),
+        signal: AbortSignal.timeout(Math.min(MAX_PAGE_RENDER_MS + 2_800, requestRemaining)),
         cache: 'no-store',
         redirect: 'error',
       });
@@ -138,8 +144,8 @@ export function createSafeBrowserRenderer(
 
   return {
     enabled: Boolean(config),
-    renderPage(url: string, html: string, robotsTxt: string): Promise<RenderPageResult> {
-      const task = renderQueue.then(() => performRenderPage(url, html, robotsTxt));
+    renderPage(url: string, html: string, robotsTxt: string, crawlDeadline = Number.POSITIVE_INFINITY): Promise<RenderPageResult> {
+      const task = renderQueue.then(() => performRenderPage(url, html, robotsTxt, crawlDeadline));
       renderQueue = task.then(() => undefined, () => undefined);
       return task;
     },

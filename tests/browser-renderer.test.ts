@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserRequestAllowed, hostResolverRules, validateRenderInput } from '../browser-renderer/src/security';
+import { launchBrowserWithCancellation } from '../browser-renderer/src/lifecycle';
 
 const validInput = {
   sessionId: '11111111-1111-4111-8111-111111111111',
@@ -45,4 +46,34 @@ test('browser DNS rules pin the requested hostname and fail closed for other nam
     hostResolverRules('2001:4860:4860::8888', '2001:4860:4860::8888'),
     'MAP * ~NOTFOUND, EXCLUDE localhost',
   );
+});
+
+
+test('a browser that finishes launching after cancellation is closed before ownership is released', async () => {
+  const controller = new AbortController();
+  let finishLaunch: ((browser: { close: () => Promise<void> }) => void) | undefined;
+  let closed = false;
+  const pending = launchBrowserWithCancellation(
+    () => new Promise<{ close: () => Promise<void> }>((resolve) => { finishLaunch = resolve; }),
+    controller.signal,
+  );
+  controller.abort();
+  finishLaunch?.({ close: async () => { closed = true; } });
+  await assert.rejects(pending, /cancelled/i);
+  assert.equal(closed, true);
+});
+
+
+test('an already-cancelled request does not start Chromium', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let launched = false;
+  await assert.rejects(
+    launchBrowserWithCancellation(async () => {
+      launched = true;
+      return { close: async () => undefined };
+    }, controller.signal),
+    /cancelled/i,
+  );
+  assert.equal(launched, false);
 });

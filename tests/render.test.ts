@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSafeBrowserRenderer, isJavascriptShell } from '../lib/site/render';
+import { createSafeBrowserRenderer, getBoundedRenderDeadline, isJavascriptShell } from '../lib/site/render';
 import { isAllowedBrowserRequest } from '../lib/site/robots';
 
 test('JavaScript shell detection targets empty app roots with scripts', () => {
@@ -40,4 +40,11 @@ test('missing isolated renderer configuration keeps JavaScript pages on static H
   );
   assert.equal(result.attempted, false);
   assert.equal(result.rendered, false);
+});
+
+
+test('render deadline is capped by the crawler deadline, including queued work', () => {
+  assert.equal(getBoundedRenderDeadline(1_000, 7_000, 5_000), 5_000);
+  assert.equal(getBoundedRenderDeadline(1_000, 7_000, 20_000), 8_000);
+  assert.equal(getBoundedRenderDeadline(9_000, 7_000, 8_500, 8_000), 8_000);
 });
