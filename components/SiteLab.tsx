@@ -5,12 +5,35 @@ import type { Recommendation } from '@/lib/recommend';
 import type { Finding, GoodMark } from '@/lib/types';
 
 interface BuilderHit { builder: string; confidence: string; evidence: string[]; }
+interface SiteFinding extends Finding {
+  affectedPages: number;
+  sampleUrls: string[];
+}
+interface CrawlPage {
+  url: string;
+  depth: number;
+  status: 'scanned' | 'failed' | 'skipped';
+  title?: string;
+  error?: string;
+}
+interface CrawlSummary {
+  discovered: number;
+  scanned: number;
+  failed: number;
+  skipped: number;
+  coverage: number;
+  complete: boolean;
+  robotsTxt: 'found' | 'missing' | 'unavailable';
+  limits: { maxPages: number; maxDepth: number; concurrency: number };
+  pages: CrawlPage[];
+}
 interface SiteReport {
   host: string;
   url?: string;
   checkedAt?: string;
   site: { builders: BuilderHit[]; verdict: string };
-  design: { score: number; findings: Finding[]; goodMarks: GoodMark[] };
+  design: { score: number; findings: SiteFinding[]; goodMarks: GoodMark[] };
+  crawl?: CrawlSummary;
   text: { score: number; verdict: string; confidence: string } | null;
   aiAnalysis?: string | null;
   plan?: Recommendation[];
@@ -48,6 +71,29 @@ export function SiteReport({ report }: { report: SiteReport }) {
           </ul>
         ) : null}
       </div>
+      {report.crawl ? (
+        <section className="builder-card" aria-label="Whole-site crawl coverage">
+          <h3 className="report-h">Whole-site coverage</h3>
+          <p className="builder-verdict">
+            {report.crawl.scanned} of {report.crawl.discovered} discovered pages scanned · {report.crawl.coverage}% coverage
+          </p>
+          <p className="fine">
+            {report.crawl.failed} failed · {report.crawl.skipped} skipped · robots.txt {report.crawl.robotsTxt}.
+            {' '}{report.crawl.complete
+              ? 'The discovered crawl queue was completed.'
+              : 'The scan stopped at its page or time budget; remaining pages were not audited.'}
+          </p>
+          <ul className="builders">
+            {report.crawl.pages.map((page) => (
+              <li key={page.url}>
+                <b>{page.title || new URL(page.url).pathname || '/'}</b>
+                <em>{page.status}</em>
+                <span>{page.url}{page.error ? ' · ' + page.error : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="lab-verdict">
         <Gauge score={report.design.score} />
         <div>
@@ -60,12 +106,16 @@ export function SiteReport({ report }: { report: SiteReport }) {
       {report.aiAnalysis ? (
         <section className="ai-analysis" aria-label="AI analysis">
           <h3 className="report-h">AI analysis</h3>
-          {report.aiAnalysis.split(/\\n\\s*\\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+          {report.aiAnalysis.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
         </section>
       ) : null}
       {report.design.findings.length ? (
         <ol className="ev">{report.design.findings.slice(0, 8).map((f) => (
-          <li key={f.id}><h4>{f.title} {f.points > 0 ? `+${f.points}` : '· INFO'}</h4><p>{f.note}</p></li>
+          <li key={f.id}>
+            <h4>{f.title} {f.points > 0 ? '+' + f.points : '· INFO'} · {f.affectedPages}/{report.crawl?.scanned ?? 1} pages</h4>
+            <p>{f.note}</p>
+            {f.sampleUrls.length ? <p className="fine">Examples: {f.sampleUrls.join(' · ')}</p> : null}
+          </li>
         ))}</ol>
       ) : <p className="fine">No design fingerprints. Suspiciously tasteful.</p>}
       {report.plan ? <ImprovementPlan plan={report.plan} /> : null}

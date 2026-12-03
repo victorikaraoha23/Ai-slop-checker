@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allowedByRobots, crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
 import { safeFetchPage } from '../lib/safe-fetch';
+import { aggregatePageAudits } from '../lib/site/report';
 
 test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
   const base = new URL('https://example.com/start');
@@ -59,6 +60,8 @@ test('crawlWebsite exercises robots, sitemap index, depth zero, deduplication an
   assert.equal(result.pages.some(p => p.url === 'https://example.com/about'), true);
   assert.equal(result.pages.filter(p => p.url === 'https://example.com/').length, 1);
   assert.equal(result.sitemapUrls.includes('https://example.com/child.xml'), true);
+  assert.equal(result.pages.find(p => p.url === 'https://example.com/')?.html, fixtures['https://example.com/']);
+  assert.equal(result.pages.find(p => p.url === 'https://example.com/')?.headers?.['content-type'], 'text/html');
   assert.equal(calls.some(url => url.includes('evil.example')), false);
   assert.ok(peak <= 2);
 
@@ -117,4 +120,47 @@ test('relative links resolve against the actual redirected URL, not its canonica
   const result = await crawlWebsite('https://example.com/docs', { maxPages: 5, maxDepth: 1 }, fakeFetch);
   assert.ok(requested.includes('https://example.com/docs/intro'));
   assert.ok(result.pages.some(page => page.url === 'https://example.com/docs/intro' && page.status === 'scanned'));
+});
+
+test('crawler applies a bounded per-request timeout and a capped sitemap budget', async () => {
+  const calls: Array<{ url: string; timeoutMs?: number }> = [];
+  const fixtures: Record<string, string> = {
+    'https://example.com/robots.txt': 'User-agent: *\nAllow: /\nSitemap: https://example.com/map.xml',
+    'https://example.com/map.xml': '<urlset><url><loc>https://example.com/</loc></url></urlset>',
+    'https://example.com/': '<html><body><h1>Home</h1></body></html>',
+  };
+  const fakeFetch = async (url: string, options?: { allowNonHtml?: boolean; allowedHost?: string; allowUrl?: (url: URL) => boolean; timeoutMs?: number }) => {
+    calls.push({ url, timeoutMs: options?.timeoutMs });
+    if (!(url in fixtures)) throw new Error('Fetch returned 404.');
+    return { url, html: fixtures[url], headers: { 'content-type': 'text/html' } };
+  };
+  const result = await crawlWebsite('https://example.com/', {
+    maxPages: 2, maxDepth: 1, concurrency: 1,
+    maxDurationMs: 5_000, requestTimeoutMs: 1_200, maxSitemaps: 1,
+  }, fakeFetch);
+  assert.equal(result.scanned, 1);
+  assert.ok(calls.every(call => typeof call.timeoutMs === 'number' && call.timeoutMs <= 1_200));
+  assert.equal(calls.filter(call => call.url.endsWith('.xml')).length, 1);
+});
+
+test('page audit aggregation deduplicates score while reporting prevalence', () => {
+  const placeholder = {
+    id: 'copy-placeholder', category: 'copy' as const, title: 'Unfinished placeholder content',
+    points: 8, roast: 'Draft content remains.', note: 'A TODO marker is visible.',
+    evidence: [{ label: 'TODO: replace this' }],
+  };
+  const seo = {
+    id: 'seo-desc', category: 'layout' as const, title: 'SEO: Add a page description',
+    points: 0, roast: 'Add a summary.', note: 'No description was found.',
+    evidence: [{ label: 'Missing meta description' }],
+  };
+  const result = aggregatePageAudits([
+    { url: 'https://example.com/', findings: [placeholder, seo], goodMarks: [{ title: 'Primary heading detected', note: 'Visible H1 found.' }] },
+    { url: 'https://example.com/about', findings: [placeholder], goodMarks: [{ title: 'Primary heading detected', note: 'Visible H1 found.' }] },
+  ]);
+  const repeated = result.findings.find(f => f.id === 'copy-placeholder');
+  assert.equal(repeated?.affectedPages, 2);
+  assert.deepEqual(repeated?.sampleUrls, ['https://example.com/', 'https://example.com/about']);
+  assert.equal(result.findings.reduce((sum, finding) => sum + finding.points, 0), 8);
+  assert.equal(result.goodMarks[0].affectedPages, 2);
 });
