@@ -18,7 +18,7 @@ The connected Cloudflare MCP session can create and close Browser Run sessions, 
 
 - The app creates a Browser Run CDP session only when a page is identified as a JavaScript application shell.
 - Each session is restricted by Cloudflare guardrails to the submitted hostname.
-- Playwright request routing also blocks cross-host requests, non-standard ports, non-GET/HEAD methods, robots-disallowed paths, WebSockets, downloads, and service workers.
+- Playwright request routing also blocks cross-host requests, non-standard ports, non-GET/HEAD methods, robots-disallowed paths, WebSockets, WebRTC, WebTransport, downloads, and service workers.
 - One session is reused for up to three pages in a scan and closed after the crawl.
 - The renderer is limited to a seven-second scan budget, 3.2 seconds per navigation, and 600 KB of returned HTML.
 - Browser Run runs outside the Vercel application process and receives no application database, queue, AI, or rate-limit credentials.
