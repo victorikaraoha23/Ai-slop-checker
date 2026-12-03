@@ -70,88 +70,81 @@ export function createSafeBrowserRenderer(
   }
   const origin = new URL(inputUrl);
   const host = origin.hostname.toLowerCase();
-  const deadline = Date.now() + Math.max(1_000, Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS));
+  const renderBudgetMs = Math.max(1_000, Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS));
+  let deadline: number | null = null;
+  let renderQueue: Promise<void> = Promise.resolve();
   const maxPages = Math.max(1, Math.min(MAX_RENDER_PAGES, options.maxPages ?? MAX_RENDER_PAGES));
   let attempted = 0;
   const sessionId = randomUUID();
 
+  async function performRenderPage(url: string, html: string, robotsTxt: string): Promise<RenderPageResult> {
+    if (!isJavascriptShell(html)) return { html, attempted: false, rendered: false };
+    if (!config) {
+      return { html, attempted: false, rendered: false, error: 'Isolated browser renderer is not configured; static HTML retained.' };
+    }
+    if (deadline === null) deadline = Date.now() + renderBudgetMs;
+    if (attempted >= maxPages || Date.now() >= deadline) {
+      return { html, attempted: false, rendered: false, error: 'JavaScript rendering budget reached; static HTML retained.' };
+    }
+    attempted++;
+    try {
+      const target = new URL(url);
+      if (target.hostname.toLowerCase() !== host || !allowedByRobots(robotsTxt, target.pathname + target.search)) {
+        throw new Error('Page is outside the permitted same-host crawl scope.');
+      }
+      const remaining = deadline - Date.now();
+      if (remaining < 250) throw new Error('JavaScript rendering time budget exhausted.');
+      if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000) {
+        throw new Error('robots.txt exceeds the isolated renderer limit; static HTML retained.');
+      }
+      const pinned = await resolvePublicAddress(host, Math.min(2_000, remaining));
+      const response = await fetch(config.url + '/render', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId, url: target.toString(), host, pinnedAddress: pinned.address, robotsTxt,
+          timeoutMs: Math.min(MAX_PAGE_RENDER_MS, Math.max(250, deadline - Date.now())),
+        }),
+        signal: AbortSignal.timeout(Math.min(MAX_PAGE_RENDER_MS + 2_800, Math.max(250, deadline - Date.now()))),
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (!response.ok) throw new Error('Isolated browser renderer returned HTTP ' + response.status + '.');
+      const payload = JSON.parse(await readBoundedResponse(response)) as { html?: unknown; finalUrl?: unknown };
+      if (typeof payload.html !== 'string' || typeof payload.finalUrl !== 'string') {
+        throw new Error('Isolated browser renderer returned an invalid result.');
+      }
+      if (Buffer.byteLength(payload.html, 'utf8') > MAX_RENDER_HTML_BYTES) {
+        throw new Error('Rendered HTML exceeded the 600 KB page limit.');
+      }
+      const finalUrl = new URL(payload.finalUrl);
+      if (
+        finalUrl.hostname.toLowerCase() !== host || !['http:', 'https:'].includes(finalUrl.protocol) ||
+        finalUrl.username || finalUrl.password ||
+        (finalUrl.port && finalUrl.port !== (finalUrl.protocol === 'https:' ? '443' : '80')) ||
+        !allowedByRobots(robotsTxt, finalUrl.pathname + finalUrl.search)
+      ) throw new Error('Rendered navigation left the permitted same-host crawl scope.');
+      const renderedWords = extractVisibleText(payload.html, { excludeNavigation: true, maxLength: 2_000 })
+        .split(/\s+/).filter(Boolean).length;
+      if (renderedWords <= 3) {
+        return { html, attempted: true, rendered: false, error: 'JavaScript finished without exposing meaningful visible text.' };
+      }
+      return { html: payload.html, attempted: true, rendered: true, finalUrl: finalUrl.toString() };
+    } catch (error) {
+      return { html, attempted: true, rendered: false,
+        error: error instanceof Error ? error.message.slice(0, 160) : 'Isolated browser rendering failed.' };
+    }
+  }
+
   return {
     enabled: Boolean(config),
-    async renderPage(url: string, html: string, robotsTxt: string): Promise<RenderPageResult> {
-      if (!isJavascriptShell(html)) return { html, attempted: false, rendered: false };
-      if (!config) {
-        return { html, attempted: false, rendered: false, error: 'Isolated browser renderer is not configured; static HTML retained.' };
-      }
-      if (attempted >= maxPages || Date.now() >= deadline) {
-        return { html, attempted: false, rendered: false, error: 'JavaScript rendering budget reached; static HTML retained.' };
-      }
-      attempted++;
-      try {
-        const target = new URL(url);
-        if (target.hostname.toLowerCase() !== host || !allowedByRobots(robotsTxt, target.pathname + target.search)) {
-          throw new Error('Page is outside the permitted same-host crawl scope.');
-        }
-        const remaining = deadline - Date.now();
-        if (remaining < 250) throw new Error('JavaScript rendering time budget exhausted.');
-        if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000) {
-          throw new Error('robots.txt exceeds the isolated renderer limit; static HTML retained.');
-        }
-        const pinned = await resolvePublicAddress(host, Math.min(2_000, remaining));
-        const response = await fetch(config.url + '/render', {
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + config.token,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            sessionId,
-            url: target.toString(),
-            host,
-            pinnedAddress: pinned.address,
-            robotsTxt,
-            timeoutMs: Math.min(MAX_PAGE_RENDER_MS, Math.max(250, deadline - Date.now())),
-          }),
-          signal: AbortSignal.timeout(Math.min(MAX_PAGE_RENDER_MS + 2_800, Math.max(250, deadline - Date.now()))),
-          cache: 'no-store',
-          redirect: 'error',
-        });
-        if (!response.ok) throw new Error('Isolated browser renderer returned HTTP ' + response.status + '.');
-        const payload = JSON.parse(await readBoundedResponse(response)) as {
-          html?: unknown;
-          finalUrl?: unknown;
-        };
-        if (typeof payload.html !== 'string' || typeof payload.finalUrl !== 'string') {
-          throw new Error('Isolated browser renderer returned an invalid result.');
-        }
-        if (Buffer.byteLength(payload.html, 'utf8') > MAX_RENDER_HTML_BYTES) {
-          throw new Error('Rendered HTML exceeded the 600 KB page limit.');
-        }
-        const finalUrl = new URL(payload.finalUrl);
-        if (
-          finalUrl.hostname.toLowerCase() !== host ||
-          !['http:', 'https:'].includes(finalUrl.protocol) ||
-          finalUrl.username || finalUrl.password ||
-          (finalUrl.port && finalUrl.port !== (finalUrl.protocol === 'https:' ? '443' : '80')) ||
-          !allowedByRobots(robotsTxt, finalUrl.pathname + finalUrl.search)
-        ) {
-          throw new Error('Rendered navigation left the permitted same-host crawl scope.');
-        }
-        const renderedWords = extractVisibleText(payload.html, { excludeNavigation: true, maxLength: 2_000 })
-          .split(/\s+/).filter(Boolean).length;
-        if (renderedWords <= 3) {
-          return { html, attempted: true, rendered: false, error: 'JavaScript finished without exposing meaningful visible text.' };
-        }
-        return { html: payload.html, attempted: true, rendered: true, finalUrl: finalUrl.toString() };
-      } catch (error) {
-        return {
-          html,
-          attempted: true,
-          rendered: false,
-          error: error instanceof Error ? error.message.slice(0, 160) : 'Isolated browser rendering failed.',
-        };
-      }
+    renderPage(url: string, html: string, robotsTxt: string): Promise<RenderPageResult> {
+      const task = renderQueue.then(() => performRenderPage(url, html, robotsTxt));
+      renderQueue = task.then(() => undefined, () => undefined);
+      return task;
     },
     async close(): Promise<void> {
+      await renderQueue;
       if (!config || attempted === 0) return;
       await fetch(config.url + '/close', {
         method: 'POST',

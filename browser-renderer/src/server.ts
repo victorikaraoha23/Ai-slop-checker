@@ -76,6 +76,7 @@ async function getBrowser(sessionId: string, host: string, pinnedAddress: string
   const rules = hostResolverRules(host, pinnedAddress);
   const browser = await chromium.launch({
     headless: true,
+    chromiumSandbox: true,
     timeout: 2_000,
     args: [
       '--host-resolver-rules=' + rules,
@@ -95,7 +96,7 @@ async function getBrowser(sessionId: string, host: string, pinnedAddress: string
   return browser;
 }
 
-async function render(input: ReturnType<typeof validateRenderInput>) {
+async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>) {
   let context: BrowserContext | null = null;
   let page: Page | null = null;
   try {
@@ -155,6 +156,35 @@ async function render(input: ReturnType<typeof validateRenderInput>) {
   }
 }
 
+async function render(input: ReturnType<typeof validateRenderInput>, signal: AbortSignal) {
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  let abortListener: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_, reject) => {
+    abortListener = () => reject(new Error('Renderer request was cancelled.'));
+    if (signal.aborted) abortListener();
+    else signal.addEventListener('abort', abortListener, { once: true });
+  });
+  const deadlinePromise = new Promise<never>((_, reject) => {
+    deadlineTimer = setTimeout(() => reject(new Error('Renderer exceeded its 5.5-second hard deadline.')), 5_500);
+    deadlineTimer.unref();
+  });
+  const work = renderWithBrowser(input);
+  try {
+    return await Promise.race([work, abortPromise, deadlinePromise]);
+  } catch (error) {
+    // Closing Chromium terminates stuck navigation/content calls and releases the single render slot.
+    if (cachedBrowser?.sessionId === input.sessionId) {
+      const browser = cachedBrowser.browser;
+      cachedBrowser = null;
+      await browser.close().catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    if (abortListener) signal.removeEventListener('abort', abortListener);
+  }
+}
+
 const idleTimer = setInterval(() => {
   if (cachedBrowser && Date.now() - cachedBrowser.lastUsed > BROWSER_IDLE_TTL_MS) {
     const browser = cachedBrowser.browser;
@@ -210,15 +240,19 @@ const server = createServer(async (req, res) => {
   }
 
   activeRenders++;
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
   try {
     const input = validateRenderInput(await readBody(req));
     activeSessionId = input.sessionId;
-    const result = await render(input);
-    sendJson(res, 200, { ok: true, ...result });
+    const result = await render(input, controller.signal);
+    if (!res.destroyed) sendJson(res, 200, { ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Rendering failed.';
     const status = /request body exceeds/i.test(message) ? 413 : 400;
-    sendJson(res, status, { ok: false, error: message.slice(0, 180) });
+    if (!res.destroyed) sendJson(res, status, { ok: false, error: message.slice(0, 180) });
   } finally {
     activeRenders--;
     activeSessionId = null;
