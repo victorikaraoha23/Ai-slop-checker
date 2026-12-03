@@ -162,6 +162,11 @@ export function createSafeBrowserRenderer(inputUrl: string, options: { maxDurati
         ignoreHTTPSErrors: false, viewport: { width: 1365, height: 900 },
         deviceScaleFactor: 1, reducedMotion: 'reduce',
       });
+      await context.addInitScript(() => {
+        for (const api of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+          Object.defineProperty(window, api, { value: undefined, configurable: false, writable: false });
+        }
+      });
       await context.route('**/*', async (route) => {
         if (!isAllowedBrowserRequest(route.request().url(), route.request().method(), host, robotsTxt)) {
           await route.abort('blockedbyclient');
