@@ -11,6 +11,14 @@ export interface RenderInput {
   timeoutMs: number;
 }
 
+function isUnsafeHostname(host: string): boolean {
+  if (isIP(host) !== 0) return false;
+  const normalized = host.toLowerCase().replace(/\.$/, '');
+  return !normalized.includes('.') ||
+    normalized === 'localhost' ||
+    ['.localhost', '.local', '.internal', '.home.arpa', '.onion', '.test', '.invalid'].some(suffix => normalized.endsWith(suffix));
+}
+
 export function validateRenderInput(value: unknown): RenderInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Invalid render request.');
@@ -35,6 +43,7 @@ export function validateRenderInput(value: unknown): RenderInput {
     !['http:', 'https:'].includes(url.protocol) ||
     url.username || url.password ||
     parsedHost !== host ||
+    isUnsafeHostname(host) ||
     (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')) ||
     !family || isBlockedIpAddress(pinnedAddress) ||
     (isIP(host) !== 0 && host !== pinnedAddress)
