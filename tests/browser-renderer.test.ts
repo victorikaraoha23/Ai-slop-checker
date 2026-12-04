@@ -27,6 +27,9 @@ test('renderer rejects private, loopback, mismatched, and non-standard targets',
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://other.example/' }));
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://example.com:8443/' }));
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://user:pass@example.com/' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'localhost', url: 'https://localhost/', pinnedAddress: '93.184.216.34' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'printer.local', url: 'https://printer.local/' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'metadata.internal', url: 'https://metadata.internal/' }));
 });
 
 test('browser requests are constrained by host, method, port, and robots rules', () => {
