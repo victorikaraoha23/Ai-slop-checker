@@ -167,18 +167,22 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
       throw new Error('Rendered navigation left the permitted same-host crawl scope.');
     }
 
-    const html = await page.evaluate((limit) => {
+    const serialization = await page.evaluate((limit) => {
       const root = document.documentElement;
       const byteLength = (
         window as Window & { __aiSlopUtf8ByteLength?: (value: string) => number }
       ).__aiSlopUtf8ByteLength;
-      if (!root || typeof byteLength !== 'function') return null;
+      if (!root) return { ok: false as const, reason: 'missing-document-root' };
+      if (typeof byteLength !== 'function') return { ok: false as const, reason: 'missing-byte-counter' };
+
       let estimatedBytes = 0;
       let visitedNodes = 0;
       const walker = document.createTreeWalker(root, 0xffffffff);
       for (let node: Node | null = root; node; node = walker.nextNode()) {
         visitedNodes += 1;
-        if (visitedNodes > 20_000) return null;
+        if (visitedNodes > 20_000) {
+          return { ok: false as const, reason: 'node-limit', visitedNodes };
+        }
         if (node.nodeType === 1) {
           const element = node as Element;
           estimatedBytes += 128 + byteLength(element.tagName);
@@ -188,13 +192,24 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
         } else if (node.nodeValue) {
           estimatedBytes += 16 + byteLength(node.nodeValue) * 6;
         }
-        if (estimatedBytes > limit) return null;
+        if (estimatedBytes > limit) {
+          return { ok: false as const, reason: 'estimated-size-limit', estimatedBytes, visitedNodes };
+        }
       }
       const serialized = root.outerHTML;
-      return byteLength(serialized) <= limit ? serialized : null;
+      const serializedBytes = byteLength(serialized);
+      if (serializedBytes > limit) {
+        return { ok: false as const, reason: 'serialized-size-limit', serializedBytes, visitedNodes };
+      }
+      return { ok: true as const, html: serialized, serializedBytes, visitedNodes };
     }, MAX_RENDER_HTML_BYTES);
-    if (typeof html !== 'string' || Buffer.byteLength(html, 'utf8') > MAX_RENDER_HTML_BYTES) {
-      throw new Error('Rendered HTML exceeded the 600 KB page limit.');
+    if (!serialization.ok) {
+      // Return only the reason code; never log or expose rendered page content.
+      throw new Error('Rendered HTML exceeded the 600 KB page limit (' + serialization.reason + ').');
+    }
+    const html = serialization.html;
+    if (Buffer.byteLength(html, 'utf8') > MAX_RENDER_HTML_BYTES) {
+      throw new Error('Rendered HTML exceeded the 600 KB page limit (byte-validation).');
     }
     return { html, finalUrl: finalUrl.toString() };
   } finally {
