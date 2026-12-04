@@ -89,7 +89,13 @@ export async function runBeforeDeadline<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      Promise.resolve().then(startOperation),
+      Promise.resolve().then(() => {
+        if (Date.now() >= deadline)
+          throw new Error(
+            label + ' exceeded the JavaScript rendering time budget.',
+          );
+        return startOperation();
+      }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () =>
