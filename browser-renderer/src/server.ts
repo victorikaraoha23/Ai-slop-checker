@@ -113,6 +113,25 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
       deviceScaleFactor: 1,
       reducedMotion: 'reduce',
     });
+    await context.addInitScript(() => {
+      const Encoder = window.TextEncoder;
+      const encoder = new Encoder();
+      const byteLength = (value: string) => encoder.encode(value).byteLength;
+      Object.freeze(Encoder.prototype);
+      Object.freeze(Encoder);
+      Object.defineProperty(window, '__aiSlopUtf8ByteLength', {
+        value: Object.freeze(byteLength),
+        configurable: false,
+        writable: false,
+      });
+      for (const api of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+        Object.defineProperty(window, api, {
+          value: undefined,
+          configurable: false,
+          writable: false,
+        });
+      }
+    });
     await context.route('**/*', async (route) => {
       const request = route.request();
       if (!browserRequestAllowed(request.url(), request.method(), input.host, input.robotsTxt)) {
@@ -148,8 +167,33 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
       throw new Error('Rendered navigation left the permitted same-host crawl scope.');
     }
 
-    const html = await page.content();
-    if (Buffer.byteLength(html, 'utf8') > MAX_RENDER_HTML_BYTES) {
+    const html = await page.evaluate((limit) => {
+      const root = document.documentElement;
+      const byteLength = (
+        window as Window & { __aiSlopUtf8ByteLength?: (value: string) => number }
+      ).__aiSlopUtf8ByteLength;
+      if (!root || typeof byteLength !== 'function') return null;
+      let estimatedBytes = 0;
+      let visitedNodes = 0;
+      const walker = document.createTreeWalker(root, 0xffffffff);
+      for (let node: Node | null = root; node; node = walker.nextNode()) {
+        visitedNodes += 1;
+        if (visitedNodes > 20_000) return null;
+        if (node.nodeType === 1) {
+          const element = node as Element;
+          estimatedBytes += 128 + byteLength(element.tagName);
+          for (const attribute of Array.from(element.attributes)) {
+            estimatedBytes += 16 + byteLength(attribute.name) + byteLength(attribute.value) * 6;
+          }
+        } else if (node.nodeValue) {
+          estimatedBytes += 16 + byteLength(node.nodeValue) * 6;
+        }
+        if (estimatedBytes > limit) return null;
+      }
+      const serialized = root.outerHTML;
+      return byteLength(serialized) <= limit ? serialized : null;
+    }, MAX_RENDER_HTML_BYTES);
+    if (typeof html !== 'string' || Buffer.byteLength(html, 'utf8') > MAX_RENDER_HTML_BYTES) {
       throw new Error('Rendered HTML exceeded the 600 KB page limit.');
     }
     return { html, finalUrl: finalUrl.toString() };
