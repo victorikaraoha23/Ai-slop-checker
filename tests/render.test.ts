@@ -6,6 +6,7 @@ import {
   isJavascriptShell,
 } from '../lib/site/render';
 import { isAllowedBrowserRequest } from '../lib/site/robots';
+import { getBrowserRendererConfig } from '../lib/env';
 
 const shell = '<html><body><div id="__next"></div><script src="/bundle.js"></script></body></html>';
 const renderedHtml = '<html><body><main><h1>Rendered application content</h1><p>Useful visible text.</p></main></body></html>';
@@ -23,6 +24,27 @@ function withRendererEnv<T>(fn: () => Promise<T>): Promise<T> {
     else process.env.BROWSER_RENDERER_TOKEN = previousToken;
   });
 }
+
+
+test('isolated renderer config requires HTTPS and a strong bearer token', () => {
+  assert.equal(getBrowserRendererConfig({}), null);
+  assert.equal(getBrowserRendererConfig({
+    BROWSER_RENDERER_URL: 'https://renderer.example.net',
+    BROWSER_RENDERER_TOKEN: 'r'.repeat(48),
+  })?.baseUrl, 'https://renderer.example.net');
+  assert.throws(() => getBrowserRendererConfig({
+    BROWSER_RENDERER_URL: 'http://renderer.example.net',
+    BROWSER_RENDERER_TOKEN: 'r'.repeat(48),
+  }), /HTTPS/);
+  assert.throws(() => getBrowserRendererConfig({
+    BROWSER_RENDERER_URL: 'https://renderer.example.net',
+    BROWSER_RENDERER_TOKEN: 'short',
+  }), /32/);
+  assert.throws(() => getBrowserRendererConfig({
+    BROWSER_RENDERER_URL: 'https://user:pass@renderer.example.net',
+    BROWSER_RENDERER_TOKEN: 'r'.repeat(48),
+  }), /HTTPS/);
+});
 
 test('JavaScript shell detection targets empty app roots with scripts', () => {
   assert.equal(isJavascriptShell(shell), true);
