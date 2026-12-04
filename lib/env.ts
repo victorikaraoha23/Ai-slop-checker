@@ -39,7 +39,7 @@ export function getBrowserRendererConfig(
   const rawUrl = source.BROWSER_RENDERER_URL?.trim();
   const token = source.BROWSER_RENDERER_TOKEN?.trim();
   if (!rawUrl || !token) return null;
-  if (token.length < 32 || token.length > 256 || /\\s/.test(token)) {
+  if (token.length < 32 || token.length > 256 || /\s/.test(token)) {
     throw new Error('BROWSER_RENDERER_TOKEN must contain 32–256 non-whitespace characters.');
   }
   let url: URL;
@@ -51,5 +51,5 @@ export function getBrowserRendererConfig(
   ) {
     throw new Error('BROWSER_RENDERER_URL must use HTTPS and must not contain credentials, query parameters, or a fragment.');
   }
-  return { baseUrl: url.toString().replace(/\\/+$/, ''), token };
+  return { baseUrl: url.toString().replace(/\/+$/, ''), token };
 }
