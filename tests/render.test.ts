@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { getCloudflareBrowserRunConfig } from '../lib/env';
 import {
   createSafeBrowserRenderer,
@@ -127,28 +128,71 @@ test('render deadline is capped by the crawler deadline, including queued work',
   assert.equal(getBoundedRenderDeadline(9_000, 7_000, 8_500, 8_000), 8_000);
 });
 
-test('HTML serialization enforces the byte limit inside the browser evaluation', async () => {
+test('HTML serialization executes the browser callback and enforces UTF-8 byte limits', async () => {
   let receivedLimit = 0;
+  let currentHtml = '<main>é🙂</main>';
   const page = {
     async evaluate<T>(
-      _fn: (limit: number) => T | Promise<T>,
+      fn: (limit: number) => T | Promise<T>,
       limit: number,
     ): Promise<T> {
       receivedLimit = limit;
-      return (
-        new TextEncoder().encode('<main>hello</main>').byteLength <= limit
-          ? '<main>hello</main>'
-          : null
-      ) as T;
+      return runInNewContext('(' + fn.toString() + ')(limit)', {
+        limit,
+        document: {
+          documentElement: {
+            nodeType: 1,
+            tagName: 'MAIN',
+            attributes: [],
+            nodeValue: null,
+            outerHTML: currentHtml,
+          },
+          createTreeWalker() {
+            let visited = false;
+            return {
+              nextNode() {
+                if (visited) return null;
+                visited = true;
+                return { nodeType: 3, nodeValue: 'é🙂' };
+              },
+            };
+          },
+        },
+        window: {
+          __aiSlopUtf8ByteLength: (value: string) =>
+            Buffer.byteLength(value, 'utf8'),
+        },
+      }) as T;
     },
   };
+  const conservativeUtf8Limit =
+    128 +
+    Buffer.byteLength('MAIN', 'utf8') +
+    16 +
+    Buffer.byteLength('é🙂', 'utf8') * 6;
   assert.equal(
-    await serializePageHtmlWithinLimit(page as never, 32),
-    '<main>hello</main>',
+    await serializePageHtmlWithinLimit(page as never, conservativeUtf8Limit),
+    currentHtml,
   );
-  assert.equal(receivedLimit, 32);
+  assert.equal(receivedLimit, conservativeUtf8Limit);
   await assert.rejects(
-    () => serializePageHtmlWithinLimit(page as never, 4),
+    () =>
+      serializePageHtmlWithinLimit(page as never, conservativeUtf8Limit - 1),
+    /page limit/,
+  );
+  currentHtml = '<main>' + 'x'.repeat(100) + '</main>';
+  await assert.rejects(
+    () => serializePageHtmlWithinLimit(page as never, 32),
+    /page limit/,
+  );
+  const tamperedPage = {
+    async evaluate<T>(_fn: (limit: number) => T | Promise<T>): Promise<T> {
+      void _fn;
+      return ('<main>' + 'x'.repeat(100) + '</main>') as T;
+    },
+  };
+  await assert.rejects(
+    () => serializePageHtmlWithinLimit(tamperedPage as never, 32),
     /page limit/,
   );
 });
@@ -157,7 +201,7 @@ test('browser operations are rejected when their promise exceeds the scan deadli
   await assert.rejects(
     () =>
       runBeforeDeadline(
-        new Promise<void>(() => undefined),
+        () => new Promise<void>(() => undefined),
         Date.now() + 20,
         'Mock browser operation',
       ),
@@ -165,16 +209,21 @@ test('browser operations are rejected when their promise exceeds the scan deadli
   );
 });
 
-test('browser operations do not wait when the deadline has already elapsed', async () => {
+test('browser operations do not start when the deadline has already elapsed', async () => {
+  let started = false;
   await assert.rejects(
     () =>
       runBeforeDeadline(
-        Promise.resolve('late'),
+        () => {
+          started = true;
+          return Promise.resolve('late');
+        },
         Date.now() - 1,
         'Mock browser operation',
       ),
     /rendering time budget/,
   );
+  assert.equal(started, false);
 });
 
 test('configured Browser Run renders a page and closes its browser session', async () => {
@@ -186,6 +235,7 @@ test('configured Browser Run renders a page and closes its browser session', asy
   const sessionId = '123e4567-e89b-42d3-a456-426614174000';
   const html =
     '<html><body><main><h1>Rendered application content</h1><p>Useful visible text.</p></main></body></html>';
+  const pageWindow: Record<string, unknown> = { TextEncoder };
   const page = {
     setDefaultNavigationTimeout() {},
     setDefaultTimeout() {},
@@ -201,7 +251,35 @@ test('configured Browser Run renders a page and closes its browser session', asy
     },
   };
   const context = {
-    async addInitScript() {},
+    async addInitScript(fn: () => void) {
+      const originalWindow = globalThis.window;
+      Object.defineProperty(globalThis, 'window', {
+        value: pageWindow,
+        configurable: true,
+      });
+      try {
+        fn();
+      } finally {
+        Object.defineProperty(globalThis, 'window', {
+          value: originalWindow,
+          configurable: true,
+        });
+      }
+      pageWindow.TextEncoder = class {
+        encode() {
+          return { byteLength: 0 };
+        }
+      };
+      assert.equal(
+        (pageWindow.__aiSlopUtf8ByteLength as (value: string) => number)('é'),
+        2,
+      );
+      assert.throws(() =>
+        Object.defineProperty(pageWindow, '__aiSlopUtf8ByteLength', {
+          value: () => 0,
+        }),
+      );
+    },
     async route() {},
     routeWebSocket() {},
     async newPage() {
@@ -232,7 +310,11 @@ test('configured Browser Run renders a page and closes its browser session', asy
           calls.push('session-create');
           return {
             sessionId,
-            webSocketDebuggerUrl: `wss://api.cloudflare.com/client/v4/accounts/${accountId}/browser-rendering/devtools/browser/${sessionId}`,
+            webSocketDebuggerUrl:
+              'wss://api.cloudflare.com/client/v4/accounts/' +
+              accountId +
+              '/browser-rendering/devtools/browser/' +
+              sessionId,
           };
         },
         async closeSession(_accountId, _token, id) {
@@ -254,7 +336,7 @@ test('configured Browser Run renders a page and closes its browser session', asy
       'User-agent: *\nAllow: /',
       Date.now() + 6_000,
     );
-    assert.equal(result.rendered, true);
+    assert.equal(result.rendered, true, result.error);
     assert.equal(result.html, html);
     await renderer.close();
     assert.deepEqual(calls, [
@@ -264,6 +346,143 @@ test('configured Browser Run renders a page and closes its browser session', asy
       'browser-close',
       'session-close',
     ]);
+  } finally {
+    if (previousAccount === undefined) delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    else process.env.CLOUDFLARE_ACCOUNT_ID = previousAccount;
+    if (previousToken === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+    else process.env.CLOUDFLARE_API_TOKEN = previousToken;
+  }
+});
+
+test('late Browser Run session creation is closed after renderer shutdown begins', async () => {
+  const previousAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const previousToken = process.env.CLOUDFLARE_API_TOKEN;
+  process.env.CLOUDFLARE_ACCOUNT_ID = 'c'.repeat(32);
+  process.env.CLOUDFLARE_API_TOKEN = 'v'.repeat(48);
+  const sessionId = '123e4567-e89b-42d3-a456-426614174001';
+  let signalCreate!: () => void;
+  let resolveCreate!: (session: {
+    sessionId: string;
+    webSocketDebuggerUrl: string;
+  }) => void;
+  const createStarted = new Promise<void>((resolve) => {
+    signalCreate = resolve;
+  });
+  const delayedCreate = new Promise<{
+    sessionId: string;
+    webSocketDebuggerUrl: string;
+  }>((resolve) => {
+    resolveCreate = resolve;
+  });
+  const closed: string[] = [];
+  try {
+    const renderer = createSafeBrowserRenderer(
+      'https://example.com/',
+      {},
+      {
+        async createSession() {
+          signalCreate();
+          return delayedCreate;
+        },
+        async closeSession(_account, _token, id) {
+          closed.push(id);
+        },
+        async connectOverCDP() {
+          throw new Error('CDP should not start after shutdown');
+        },
+        async resolveAddress() {
+          return { address: '93.184.216.34', family: 4 };
+        },
+      },
+    );
+    const render = renderer.renderPage(
+      'https://example.com/',
+      '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
+      'User-agent: *\\nAllow: /',
+      Date.now() + 6_000,
+    );
+    await createStarted;
+    const closing = renderer.close();
+    resolveCreate({
+      sessionId,
+      webSocketDebuggerUrl:
+        'wss://api.cloudflare.com/client/v4/accounts/' +
+        'c'.repeat(32) +
+        '/browser-rendering/devtools/browser/' +
+        sessionId,
+    });
+    const result = await render;
+    await closing;
+    assert.equal(result.rendered, false);
+    assert.deepEqual(closed, [sessionId]);
+  } finally {
+    if (previousAccount === undefined) delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    else process.env.CLOUDFLARE_ACCOUNT_ID = previousAccount;
+    if (previousToken === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+    else process.env.CLOUDFLARE_API_TOKEN = previousToken;
+  }
+});
+
+test('late CDP connection is closed after renderer shutdown begins', async () => {
+  const previousAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const previousToken = process.env.CLOUDFLARE_API_TOKEN;
+  process.env.CLOUDFLARE_ACCOUNT_ID = 'd'.repeat(32);
+  process.env.CLOUDFLARE_API_TOKEN = 'w'.repeat(48);
+  const sessionId = '123e4567-e89b-42d3-a456-426614174002';
+  let signalConnect!: () => void;
+  let resolveConnect!: (browser: unknown) => void;
+  const connectStarted = new Promise<void>((resolve) => {
+    signalConnect = resolve;
+  });
+  const delayedConnect = new Promise<unknown>((resolve) => {
+    resolveConnect = resolve;
+  });
+  const calls: string[] = [];
+  const lateBrowser = {
+    async close() {
+      calls.push('browser-close');
+    },
+  };
+  try {
+    const renderer = createSafeBrowserRenderer(
+      'https://example.com/',
+      {},
+      {
+        async createSession(accountId) {
+          return {
+            sessionId,
+            webSocketDebuggerUrl:
+              'wss://api.cloudflare.com/client/v4/accounts/' +
+              accountId +
+              '/browser-rendering/devtools/browser/' +
+              sessionId,
+          };
+        },
+        async closeSession(_account, _token, id) {
+          calls.push('session-close:' + id);
+        },
+        async connectOverCDP() {
+          signalConnect();
+          return delayedConnect as never;
+        },
+        async resolveAddress() {
+          return { address: '93.184.216.34', family: 4 };
+        },
+      },
+    );
+    const render = renderer.renderPage(
+      'https://example.com/',
+      '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
+      'User-agent: *\\nAllow: /',
+      Date.now() + 6_000,
+    );
+    await connectStarted;
+    const closing = renderer.close();
+    resolveConnect(lateBrowser);
+    const result = await render;
+    await closing;
+    assert.equal(result.rendered, false);
+    assert.deepEqual(calls, ['browser-close', 'session-close:' + sessionId]);
   } finally {
     if (previousAccount === undefined) delete process.env.CLOUDFLARE_ACCOUNT_ID;
     else process.env.CLOUDFLARE_ACCOUNT_ID = previousAccount;
@@ -288,7 +507,11 @@ test('configured Browser Run closes a created session when CDP connection fails'
           calls.push('session-create');
           return {
             sessionId,
-            webSocketDebuggerUrl: `wss://api.cloudflare.com/client/v4/accounts/${'b'.repeat(32)}/browser-rendering/devtools/browser/${sessionId}`,
+            webSocketDebuggerUrl:
+              'wss://api.cloudflare.com/client/v4/accounts/' +
+              'c'.repeat(32) +
+              '/browser-rendering/devtools/browser/' +
+              sessionId,
           };
         },
         async closeSession(_accountId, _token, id) {
