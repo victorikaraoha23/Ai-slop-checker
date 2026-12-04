@@ -76,7 +76,7 @@ export function isAllowedBrowserRequest(rawUrl: string, method: string, host: st
   if (['data:', 'blob:', 'about:'].includes(target.protocol)) return true;
   const standardPort = !target.port || target.port === (target.protocol === 'https:' ? '443' : '80');
   return !target.username && !target.password &&
-    target.hostname.toLowerCase().replace(/^\\[|\\]$/g, '') === host.toLowerCase().replace(/^\\[|\\]$/g, '') &&
+    target.hostname.toLowerCase().replace(/^\[|\]$/g, '') === host.toLowerCase().replace(/^\\[|\\]$/g, '') &&
     standardPort && (method === 'GET' || method === 'HEAD') &&
     (target.protocol === 'http:' || target.protocol === 'https:') &&
     allowedByRobots(robotsTxt, target.pathname + target.search);
