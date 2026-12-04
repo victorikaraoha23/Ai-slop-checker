@@ -1,8 +1,13 @@
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { extractVisibleText } from '@/lib/html';
-import { getCloudflareBrowserRunConfig } from '@/lib/env';
-import { resolvePublicAddress } from '@/lib/safe-fetch';
-import { allowedByRobots, isAllowedBrowserRequest } from './robots';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "playwright-core";
+import { extractVisibleText } from "@/lib/html";
+import { getCloudflareBrowserRunConfig } from "@/lib/env";
+import { resolvePublicAddress } from "@/lib/safe-fetch";
+import { allowedByRobots, isAllowedBrowserRequest } from "./robots";
 
 const MAX_RENDER_PAGES = 3;
 const MAX_RENDER_HTML_BYTES = 600_000;
@@ -24,14 +29,27 @@ interface BrowserRunSession {
 }
 
 export function isJavascriptShell(html: string): boolean {
-  const visibleText = extractVisibleText(html, { excludeNavigation: true, maxLength: 2_000 });
+  const visibleText = extractVisibleText(html, {
+    excludeNavigation: true,
+    maxLength: 2_000,
+  });
   const words = visibleText.split(/\s+/).filter(Boolean).length;
-  return /<script\b/i.test(html) && words < 45 && (/id=["'](?:__next|root|app)["']/i.test(html) || visibleText.length < 180);
+  return (
+    /<script\b/i.test(html) &&
+    words < 45 &&
+    (/id=["'](?:__next|root|app)["']/i.test(html) || visibleText.length < 180)
+  );
 }
 
-async function readBoundedResponse(response: Response, maxBytes: number): Promise<string> {
-  const declaredLength = Number(response.headers.get('content-length') ?? 0);
-  if (declaredLength > maxBytes || !response.body) throw new Error('Cloudflare Browser Run returned an invalid or oversized response.');
+async function readBoundedResponse(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length") ?? 0);
+  if (declaredLength > maxBytes || !response.body)
+    throw new Error(
+      "Cloudflare Browser Run returned an invalid or oversized response.",
+    );
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -42,7 +60,9 @@ async function readBoundedResponse(response: Response, maxBytes: number): Promis
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new Error('Cloudflare Browser Run response exceeded its size limit.');
+        throw new Error(
+          "Cloudflare Browser Run response exceeded its size limit.",
+        );
       }
       chunks.push(value);
     }
@@ -51,55 +71,175 @@ async function readBoundedResponse(response: Response, maxBytes: number): Promis
   }
   const joined = new Uint8Array(total);
   let offset = 0;
-  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return new TextDecoder().decode(joined);
 }
 
-export function getBoundedRenderDeadline(now: number, budgetMs: number, crawlDeadline: number, existingDeadline: number | null = null): number {
+export async function runBeforeDeadline<T>(
+  operation: Promise<T>,
+  deadline: number,
+  label: string,
+): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0)
+    throw new Error(label + " exceeded the JavaScript rendering time budget.");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                label + " exceeded the JavaScript rendering time budget.",
+              ),
+            ),
+          remaining,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function serializePageHtmlWithinLimit(
+  page: Pick<Page, "evaluate">,
+  maxBytes = MAX_RENDER_HTML_BYTES,
+): Promise<string> {
+  const html = await page.evaluate((limit) => {
+    const serialized = document.documentElement?.outerHTML ?? "";
+    return new TextEncoder().encode(serialized).byteLength <= limit
+      ? serialized
+      : null;
+  }, maxBytes);
+  if (typeof html !== "string")
+    throw new Error("Rendered HTML exceeded the configured page limit.");
+  return html;
+}
+
+export function getBoundedRenderDeadline(
+  now: number,
+  budgetMs: number,
+  crawlDeadline: number,
+  existingDeadline: number | null = null,
+): number {
   return Math.min(existingDeadline ?? now + budgetMs, crawlDeadline);
 }
 
-async function createSession(accountId: string, apiToken: string, host: string, timeoutMs: number): Promise<BrowserRunSession> {
+async function createSession(
+  accountId: string,
+  apiToken: string,
+  host: string,
+  timeoutMs: number,
+): Promise<BrowserRunSession> {
   const response = await fetch(
-    'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/browser-rendering/devtools/browser?keep_alive=' + BROWSER_RUN_KEEP_ALIVE_MS,
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      accountId +
+      "/browser-rendering/devtools/browser?keep_alive=" +
+      BROWSER_RUN_KEEP_ALIVE_MS,
     {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + apiToken, 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + apiToken,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ guardrails: { allowedDomains: [host] } }),
       signal: AbortSignal.timeout(timeoutMs),
-      cache: 'no-store',
-      redirect: 'error',
+      cache: "no-store",
+      redirect: "error",
     },
   );
-  if (!response.ok) throw new Error('Cloudflare Browser Run session creation failed with HTTP ' + response.status + '.');
-  const payload = JSON.parse(await readBoundedResponse(response, MAX_CONTROL_RESPONSE_BYTES)) as {
-    sessionId?: unknown; webSocketDebuggerUrl?: unknown;
+  if (!response.ok)
+    throw new Error(
+      "Cloudflare Browser Run session creation failed with HTTP " +
+        response.status +
+        ".",
+    );
+  const payload = JSON.parse(
+    await readBoundedResponse(response, MAX_CONTROL_RESPONSE_BYTES),
+  ) as {
+    sessionId?: unknown;
+    webSocketDebuggerUrl?: unknown;
     result?: { sessionId?: unknown; webSocketDebuggerUrl?: unknown };
   };
   const sessionId = payload.sessionId ?? payload.result?.sessionId;
-  const webSocketDebuggerUrl = payload.webSocketDebuggerUrl ?? payload.result?.webSocketDebuggerUrl;
-  const prefix = 'wss://api.cloudflare.com/client/v4/accounts/' + accountId + '/browser-rendering/devtools/browser/';
+  const webSocketDebuggerUrl =
+    payload.webSocketDebuggerUrl ?? payload.result?.webSocketDebuggerUrl;
+  const prefix =
+    "wss://api.cloudflare.com/client/v4/accounts/" +
+    accountId +
+    "/browser-rendering/devtools/browser/";
   if (
-    typeof sessionId !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId) ||
-    typeof webSocketDebuggerUrl !== 'string' || !webSocketDebuggerUrl.startsWith(prefix)
-  ) throw new Error('Cloudflare Browser Run returned an invalid browser session.');
+    typeof sessionId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      sessionId,
+    ) ||
+    typeof webSocketDebuggerUrl !== "string" ||
+    !webSocketDebuggerUrl.startsWith(prefix)
+  )
+    throw new Error(
+      "Cloudflare Browser Run returned an invalid browser session.",
+    );
   return { sessionId, webSocketDebuggerUrl };
 }
 
-async function closeSession(accountId: string, apiToken: string, sessionId: string): Promise<void> {
+async function closeSession(
+  accountId: string,
+  apiToken: string,
+  sessionId: string,
+): Promise<void> {
   await fetch(
-    'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/browser-rendering/devtools/browser/' + sessionId,
-    { method: 'DELETE', headers: { Authorization: 'Bearer ' + apiToken }, signal: AbortSignal.timeout(1_500), cache: 'no-store', redirect: 'error' },
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      accountId +
+      "/browser-rendering/devtools/browser/" +
+      sessionId,
+    {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + apiToken },
+      signal: AbortSignal.timeout(1_500),
+      cache: "no-store",
+      redirect: "error",
+    },
   ).catch(() => undefined);
 }
 
-export function createSafeBrowserRenderer(inputUrl: string, options: { maxDurationMs?: number; maxPages?: number } = {}) {
+export interface BrowserRendererDependencies {
+  createSession?: typeof createSession;
+  closeSession?: typeof closeSession;
+  connectOverCDP?: typeof chromium.connectOverCDP;
+  resolveAddress?: typeof resolvePublicAddress;
+}
+
+export function createSafeBrowserRenderer(
+  inputUrl: string,
+  options: { maxDurationMs?: number; maxPages?: number } = {},
+  dependencies: BrowserRendererDependencies = {},
+) {
+  const createBrowserRunSession = dependencies.createSession ?? createSession;
+  const closeBrowserRunSession = dependencies.closeSession ?? closeSession;
+  const connectOverCDP =
+    dependencies.connectOverCDP ?? chromium.connectOverCDP.bind(chromium);
+  const resolveAddress = dependencies.resolveAddress ?? resolvePublicAddress;
   let config: ReturnType<typeof getCloudflareBrowserRunConfig> = null;
-  try { config = getCloudflareBrowserRunConfig(); } catch { config = null; }
-  const host = new URL(inputUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const budget = Math.max(1_000, Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS));
-  const maxPages = Math.max(1, Math.min(MAX_RENDER_PAGES, options.maxPages ?? MAX_RENDER_PAGES));
+  try {
+    config = getCloudflareBrowserRunConfig();
+  } catch {
+    config = null;
+  }
+  const host = new URL(inputUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const budget = Math.max(
+    1_000,
+    Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS),
+  );
+  const maxPages = Math.max(
+    1,
+    Math.min(MAX_RENDER_PAGES, options.maxPages ?? MAX_RENDER_PAGES),
+  );
   let deadline: number | null = null;
   let queue: Promise<void> = Promise.resolve();
   let attempted = 0;
@@ -108,117 +248,297 @@ export function createSafeBrowserRenderer(inputUrl: string, options: { maxDurati
   let scanAddress: string | null = null;
 
   async function getBrowser(timeoutMs: number): Promise<Browser> {
-    if (!config) throw new Error('Cloudflare Browser Run is not configured.');
+    if (!config) throw new Error("Cloudflare Browser Run is not configured.");
     if (browser?.isConnected()) return browser;
-    if (sessionId) await closeSession(config.accountId, config.apiToken, sessionId);
+    if (sessionId)
+      await closeBrowserRunSession(
+        config.accountId,
+        config.apiToken,
+        sessionId,
+      );
     browser = null;
     sessionId = null;
-    const session = await createSession(config.accountId, config.apiToken, host, timeoutMs);
+    const session = await createBrowserRunSession(
+      config.accountId,
+      config.apiToken,
+      host,
+      timeoutMs,
+    );
     sessionId = session.sessionId;
     try {
-      browser = await chromium.connectOverCDP(session.webSocketDebuggerUrl, {
-        headers: { Authorization: 'Bearer ' + config.apiToken },
+      browser = await connectOverCDP(session.webSocketDebuggerUrl, {
+        headers: { Authorization: "Bearer " + config.apiToken },
         timeout: Math.max(500, Math.min(2_500, timeoutMs)),
       });
       return browser;
     } catch (error) {
-      await closeSession(config.accountId, config.apiToken, session.sessionId);
+      await closeBrowserRunSession(
+        config.accountId,
+        config.apiToken,
+        session.sessionId,
+      );
       sessionId = null;
       throw error;
     }
   }
 
-  async function renderPage(url: string, html: string, robotsTxt: string, crawlDeadline: number): Promise<RenderPageResult> {
-    if (!isJavascriptShell(html)) return { html, attempted: false, rendered: false };
-    if (!config) return { html, attempted: false, rendered: false, error: 'Cloudflare Browser Run is not configured; static HTML retained.' };
-    deadline = getBoundedRenderDeadline(Date.now(), budget, crawlDeadline, deadline);
-    if (attempted >= maxPages || Date.now() >= deadline) return { html, attempted: false, rendered: false, error: 'JavaScript rendering budget reached; static HTML retained.' };
+  async function renderPage(
+    url: string,
+    html: string,
+    robotsTxt: string,
+    crawlDeadline: number,
+  ): Promise<RenderPageResult> {
+    if (!isJavascriptShell(html))
+      return { html, attempted: false, rendered: false };
+    if (!config)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error:
+          "Cloudflare Browser Run is not configured; static HTML retained.",
+      };
+    deadline = getBoundedRenderDeadline(
+      Date.now(),
+      budget,
+      crawlDeadline,
+      deadline,
+    );
+    if (attempted >= maxPages || Date.now() >= deadline)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error: "JavaScript rendering budget reached; static HTML retained.",
+      };
     attempted++;
     let context: BrowserContext | null = null;
     let page: Page | null = null;
     try {
       const target = new URL(url);
       if (
-        target.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
-        !['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
-        (target.port && target.port !== (target.protocol === 'https:' ? '443' : '80')) ||
+        target.hostname.toLowerCase().replace(/^\[|\]$/g, "") !== host ||
+        !["http:", "https:"].includes(target.protocol) ||
+        target.username ||
+        target.password ||
+        (target.port &&
+          target.port !== (target.protocol === "https:" ? "443" : "80")) ||
         !allowedByRobots(robotsTxt, target.pathname + target.search)
-      ) throw new Error('Page is outside the permitted same-host crawl scope.');
-      if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000) throw new Error('robots.txt exceeds the Browser Run limit.');
+      )
+        throw new Error("Page is outside the permitted same-host crawl scope.");
+      if (Buffer.byteLength(robotsTxt, "utf8") > 256_000)
+        throw new Error("robots.txt exceeds the Browser Run limit.");
       let remaining = deadline - Date.now();
-      if (remaining < 500) throw new Error('JavaScript rendering time budget exhausted.');
+      if (remaining < 500)
+        throw new Error("JavaScript rendering time budget exhausted.");
 
       // Cloudflare enforces the hostname allowlist. DNS checks detect changes
       // around the session, but Browser Run does not expose socket-level pinning.
-      const resolved = await resolvePublicAddress(host, Math.min(1_500, remaining));
-      if (scanAddress && scanAddress !== resolved.address) throw new Error('Target DNS changed during the scan; rendering was rejected.');
+      const resolved = await runBeforeDeadline(
+        resolveAddress(host, Math.min(1_500, remaining)),
+        deadline,
+        "DNS validation",
+      );
+      if (scanAddress && scanAddress !== resolved.address)
+        throw new Error(
+          "Target DNS changed during the scan; rendering was rejected.",
+        );
       scanAddress = resolved.address;
       remaining = deadline - Date.now();
-      if (remaining < 500) throw new Error('JavaScript rendering time budget exhausted.');
+      if (remaining < 500)
+        throw new Error("JavaScript rendering time budget exhausted.");
 
-      const activeBrowser = await getBrowser(Math.min(2_000, remaining));
-      context = await activeBrowser.newContext({
-        javaScriptEnabled: true, serviceWorkers: 'block', acceptDownloads: false,
-        ignoreHTTPSErrors: false, viewport: { width: 1365, height: 900 },
-        deviceScaleFactor: 1, reducedMotion: 'reduce',
-      });
-      await context.addInitScript(() => {
-        for (const api of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
-          Object.defineProperty(window, api, { value: undefined, configurable: false, writable: false });
-        }
-      });
-      await context.route('**/*', async (route) => {
-        if (!isAllowedBrowserRequest(route.request().url(), route.request().method(), host, robotsTxt)) {
-          await route.abort('blockedbyclient');
-          return;
-        }
-        await route.continue();
-      });
-      context.routeWebSocket('**/*', (socket) => socket.close());
-      page = await context.newPage();
+      const activeBrowser = await runBeforeDeadline(
+        getBrowser(Math.min(2_000, remaining)),
+        deadline,
+        "Browser session setup",
+      );
+      context = await runBeforeDeadline(
+        activeBrowser.newContext({
+          javaScriptEnabled: true,
+          serviceWorkers: "block",
+          acceptDownloads: false,
+          ignoreHTTPSErrors: false,
+          viewport: { width: 1365, height: 900 },
+          deviceScaleFactor: 1,
+          reducedMotion: "reduce",
+        }),
+        deadline,
+        "Browser context creation",
+      );
+      await runBeforeDeadline(
+        context.addInitScript(() => {
+          for (const api of [
+            "RTCPeerConnection",
+            "webkitRTCPeerConnection",
+            "WebTransport",
+          ]) {
+            Object.defineProperty(window, api, {
+              value: undefined,
+              configurable: false,
+              writable: false,
+            });
+          }
+        }),
+        deadline,
+        "Browser initialization",
+      );
+      await runBeforeDeadline(
+        context.route("**/*", async (route) => {
+          if (
+            !isAllowedBrowserRequest(
+              route.request().url(),
+              route.request().method(),
+              host,
+              robotsTxt,
+            )
+          ) {
+            await route.abort("blockedbyclient");
+            return;
+          }
+          await route.continue();
+        }),
+        deadline,
+        "Request guard setup",
+      );
+      context.routeWebSocket("**/*", (socket) => socket.close());
+      page = await runBeforeDeadline(
+        context.newPage(),
+        deadline,
+        "Page creation",
+      );
       page.setDefaultNavigationTimeout(Math.min(MAX_PAGE_RENDER_MS, remaining));
       page.setDefaultTimeout(Math.min(MAX_PAGE_RENDER_MS, remaining));
-      page.on('dialog', (dialog) => { void dialog.dismiss().catch(() => undefined); });
-      page.on('popup', (popup) => { void popup.close().catch(() => undefined); });
+      page.on("dialog", (dialog) => {
+        void dialog.dismiss().catch(() => undefined);
+      });
+      page.on("popup", (popup) => {
+        void popup.close().catch(() => undefined);
+      });
 
-      const response = await page.goto(target.toString(), { waitUntil: 'domcontentloaded', timeout: Math.min(MAX_PAGE_RENDER_MS, remaining) });
-      if (!response || response.status() < 200 || response.status() >= 400) throw new Error('Browser Run navigation did not return a successful page.');
-      await page.waitForLoadState('networkidle', { timeout: 450 }).catch(() => undefined);
+      const response = await runBeforeDeadline(
+        page.goto(target.toString(), {
+          waitUntil: "domcontentloaded",
+          timeout: Math.min(MAX_PAGE_RENDER_MS, remaining),
+        }),
+        deadline,
+        "Page navigation",
+      );
+      if (!response || response.status() < 200 || response.status() >= 400)
+        throw new Error(
+          "Browser Run navigation did not return a successful page.",
+        );
+      await runBeforeDeadline(
+        page.waitForLoadState("networkidle", {
+          timeout: Math.min(450, Math.max(1, deadline - Date.now())),
+        }),
+        deadline,
+        "Page stabilization",
+      ).catch(() => undefined);
 
       const finalUrl = new URL(page.url());
       if (
-        finalUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
-        !['http:', 'https:'].includes(finalUrl.protocol) || finalUrl.username || finalUrl.password ||
-        (finalUrl.port && finalUrl.port !== (finalUrl.protocol === 'https:' ? '443' : '80')) ||
+        finalUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "") !== host ||
+        !["http:", "https:"].includes(finalUrl.protocol) ||
+        finalUrl.username ||
+        finalUrl.password ||
+        (finalUrl.port &&
+          finalUrl.port !== (finalUrl.protocol === "https:" ? "443" : "80")) ||
         !allowedByRobots(robotsTxt, finalUrl.pathname + finalUrl.search)
-      ) throw new Error('Rendered navigation left the permitted same-host crawl scope.');
-      if (deadline - Date.now() < 250) throw new Error('JavaScript rendering time budget exhausted.');
-      const after = await resolvePublicAddress(host, Math.min(1_000, deadline - Date.now()));
-      if (after.address !== scanAddress) throw new Error('Target DNS changed during rendering; rendered HTML was discarded.');
+      )
+        throw new Error(
+          "Rendered navigation left the permitted same-host crawl scope.",
+        );
+      if (deadline - Date.now() < 250)
+        throw new Error("JavaScript rendering time budget exhausted.");
+      const after = await runBeforeDeadline(
+        resolveAddress(host, Math.min(1_000, deadline - Date.now())),
+        deadline,
+        "Final DNS validation",
+      );
+      if (after.address !== scanAddress)
+        throw new Error(
+          "Target DNS changed during rendering; rendered HTML was discarded.",
+        );
 
-      const renderedHtml = await page.content();
-      if (Buffer.byteLength(renderedHtml, 'utf8') > MAX_RENDER_HTML_BYTES) throw new Error('Rendered HTML exceeded the 600 KB page limit.');
-      const words = extractVisibleText(renderedHtml, { excludeNavigation: true, maxLength: 2_000 }).split(/\s+/).filter(Boolean).length;
-      if (words <= 3) return { html, attempted: true, rendered: false, error: 'JavaScript finished without exposing meaningful visible text.' };
-      return { html: renderedHtml, attempted: true, rendered: true, finalUrl: finalUrl.toString() };
+      const renderedHtml = await runBeforeDeadline(
+        serializePageHtmlWithinLimit(page),
+        deadline,
+        "Rendered HTML serialization",
+      );
+      const words = extractVisibleText(renderedHtml, {
+        excludeNavigation: true,
+        maxLength: 2_000,
+      })
+        .split(/\s+/)
+        .filter(Boolean).length;
+      if (words <= 3)
+        return {
+          html,
+          attempted: true,
+          rendered: false,
+          error:
+            "JavaScript finished without exposing meaningful visible text.",
+        };
+      return {
+        html: renderedHtml,
+        attempted: true,
+        rendered: true,
+        finalUrl: finalUrl.toString(),
+      };
     } catch (error) {
-      return { html, attempted: true, rendered: false, error: error instanceof Error ? error.message.slice(0, 160) : 'Cloudflare Browser Run failed.' };
+      return {
+        html,
+        attempted: true,
+        rendered: false,
+        error:
+          error instanceof Error
+            ? error.message.slice(0, 160)
+            : "Cloudflare Browser Run failed.",
+      };
     } finally {
-      if (context) await context.close().catch(() => undefined);
+      if (context)
+        await Promise.race([
+          context.close().catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 500)),
+        ]);
     }
   }
 
   return {
     enabled: Boolean(config),
-    renderPage(url: string, html: string, robotsTxt: string, crawlDeadline = Number.POSITIVE_INFINITY): Promise<RenderPageResult> {
-      const task = queue.then(() => renderPage(url, html, robotsTxt, crawlDeadline));
-      queue = task.then(() => undefined, () => undefined);
+    renderPage(
+      url: string,
+      html: string,
+      robotsTxt: string,
+      crawlDeadline = Number.POSITIVE_INFINITY,
+    ): Promise<RenderPageResult> {
+      const task = queue.then(() =>
+        renderPage(url, html, robotsTxt, crawlDeadline),
+      );
+      queue = task.then(
+        () => undefined,
+        () => undefined,
+      );
       return task;
     },
     async close(): Promise<void> {
       await queue;
-      if (browser) { await browser.close().catch(() => undefined); browser = null; }
-      if (config && sessionId) { await closeSession(config.accountId, config.apiToken, sessionId); sessionId = null; }
+      if (browser) {
+        await Promise.race([
+          browser.close().catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 750)),
+        ]);
+        browser = null;
+      }
+      if (config && sessionId) {
+        await closeBrowserRunSession(
+          config.accountId,
+          config.apiToken,
+          sessionId,
+        );
+        sessionId = null;
+      }
     },
   };
 }
