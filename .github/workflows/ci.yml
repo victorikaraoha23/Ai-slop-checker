@@ -79,10 +79,14 @@ jobs:
 
       - name: Renderer logs on integration failure
         if: failure()
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
         run: docker compose -f browser-renderer/compose.yml logs --no-color --tail=200
 
       - name: Stop isolated renderer
         if: always()
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
         run: docker compose -f browser-renderer/compose.yml down --remove-orphans
 
       - name: Unit and API tests
