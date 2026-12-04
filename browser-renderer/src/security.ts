@@ -67,7 +67,7 @@ export function browserRequestAllowed(
 
 export function hostResolverRules(host: string, pinnedAddress: string): string {
   const family = isIP(host);
-  const fallback = 'MAP * ~NOTFOUND, EXCLUDE localhost';
+  const fallback = 'MAP * ~NOTFOUND';
   if (family !== 0) return fallback;
   const mapped = isIP(pinnedAddress) === 6 ? '[' + pinnedAddress + ']' : pinnedAddress;
   return 'MAP ' + host + ' ' + mapped + ', ' + fallback;
