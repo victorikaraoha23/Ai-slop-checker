@@ -4,13 +4,13 @@ AI Slop Checker uses a separate Chromium service for JavaScript rendering. The s
 
 ## Deploy the renderer
 
-Requirements: a Linux host with Docker Compose, at least 1 GB of memory available to Chromium, and a stable HTTPS endpoint reachable by Vercel.
+Requirements: a Linux host with Docker Compose, at least 1 GB of memory available to Chromium, and a stable HTTPS endpoint reachable by Vercel. For a host that also runs automation workloads, use at least 2 GB total RAM; a 1 GB micro VM is not a suitable shared host for Chromium.
 
 1. Generate a private bearer token on the host: `openssl rand -hex 32`.
 2. Create `browser-renderer/.env` with `BROWSER_RENDERER_TOKEN=<generated-token>`.
 3. Start the service: `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d --build`.
 4. Compose binds the service to `127.0.0.1:8787`; do not expose port 8787 directly to the public internet.
-5. Put an HTTPS reverse proxy in front of that loopback port. For Caddy, add a dedicated hostname such as `renderer.example.com` and proxy it to `127.0.0.1:8787`. Keep bearer-token authentication enabled; HTTPS alone is not authentication.
+5. Put an HTTPS reverse proxy in front of that loopback port. For Caddy, add a dedicated site block such as `renderer.example.com { reverse_proxy 127.0.0.1:8787 }`. Keep bearer-token authentication enabled; HTTPS alone is not authentication.
 6. Verify the public health endpoint returns `{"ok":true}` and that the service is reachable from Vercel.
 
 Do not commit the .env file or put the bearer token in a NEXT_PUBLIC_ variable. Restrict the renderer hostname at the host firewall to the extent practical. The service must not be exposed without its bearer token.
