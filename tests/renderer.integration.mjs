@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 
 const baseUrl = process.env.BROWSER_RENDERER_TEST_URL ?? 'http://127.0.0.1:8787';
 const token = process.env.BROWSER_RENDERER_TOKEN ?? '';
-const host = 'example.com';
+const host = 'httpbin.org';
 
 if (token.length < 32) {
   throw new Error('BROWSER_RENDERER_TOKEN must contain at least 32 characters.');
@@ -55,7 +55,7 @@ const rendered = await fetch(new URL('/render', baseUrl), {
   },
   body: JSON.stringify({
     sessionId,
-    url: `https://${host}/`,
+    url: `https://${host}/html`,
     host,
     pinnedAddress: resolved.address,
     robotsTxt: 'User-agent: *\nAllow: /',
@@ -70,7 +70,7 @@ assert.equal(payload.ok, true);
 assert.equal(new URL(payload.finalUrl).hostname, host);
 assert.equal(typeof payload.html, 'string');
 assert.match(payload.html, /<html[\s>]/i);
-assert.match(payload.html, /Example Domain/i);
+assert.match(payload.html, /Moby-Dick/i);
 assert.ok(Buffer.byteLength(payload.html, 'utf8') <= 600_000);
 
 const closed = await fetch(new URL('/close', baseUrl), {
