@@ -22,9 +22,14 @@ test('renderer accepts only a public, same-host standard-port target', () => {
 test('renderer rejects private, loopback, mismatched, and non-standard targets', () => {
   assert.throws(() => validateRenderInput({ ...validInput, pinnedAddress: '127.0.0.1' }));
   assert.throws(() => validateRenderInput({ ...validInput, pinnedAddress: '169.254.169.254' }));
+  assert.throws(() => validateRenderInput({ ...validInput, pinnedAddress: '::ffff:127.0.0.1' }));
+  assert.throws(() => validateRenderInput({ ...validInput, pinnedAddress: 'fc00::1' }));
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://other.example/' }));
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://example.com:8443/' }));
   assert.throws(() => validateRenderInput({ ...validInput, url: 'https://user:pass@example.com/' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'localhost', url: 'https://localhost/', pinnedAddress: '93.184.216.34' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'printer.local', url: 'https://printer.local/' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'metadata.internal', url: 'https://metadata.internal/' }));
 });
 
 test('browser requests are constrained by host, method, port, and robots rules', () => {
@@ -39,12 +44,12 @@ test('browser requests are constrained by host, method, port, and robots rules',
 test('browser DNS rules pin the requested hostname and fail closed for other names', () => {
   assert.equal(
     hostResolverRules('example.com', '93.184.216.34'),
-    'MAP example.com 93.184.216.34, MAP * ~NOTFOUND, EXCLUDE localhost',
+    'MAP example.com 93.184.216.34, MAP * ~NOTFOUND',
   );
-  assert.equal(hostResolverRules('93.184.216.34', '93.184.216.34'), 'MAP * ~NOTFOUND, EXCLUDE localhost');
+  assert.equal(hostResolverRules('93.184.216.34', '93.184.216.34'), 'MAP * ~NOTFOUND');
   assert.equal(
     hostResolverRules('2001:4860:4860::8888', '2001:4860:4860::8888'),
-    'MAP * ~NOTFOUND, EXCLUDE localhost',
+    'MAP * ~NOTFOUND',
   );
 });
 

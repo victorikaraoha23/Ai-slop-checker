@@ -60,6 +60,12 @@ jobs:
       - name: Validate renderer seccomp profile
         run: python -m json.tool browser-renderer/seccomp_profile.json > /dev/null
 
+      - name: Validate renderer Compose configuration
+        run: BROWSER_RENDERER_TOKEN=ci-placeholder-token-with-at-least-32-characters docker compose -f browser-renderer/compose.yml config --quiet
+
+      - name: Build isolated renderer container
+        run: docker build -f browser-renderer/Dockerfile -t ai-slop-checker-browser-renderer:ci .
+
       - name: Unit and API tests
         run: npm test
 

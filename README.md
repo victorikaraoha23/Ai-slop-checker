@@ -86,4 +86,4 @@ Website scans are queued through Upstash QStash in production and persisted in N
 
 ### JavaScript-rendered pages
 
-Site scans can render up to three JavaScript application-shell pages through Cloudflare Browser Run. Each session is created with a hostname allowlist for the submitted site; browser requests are additionally restricted to same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. The app checks DNS before and after rendering, but Cloudflare's remote browser does not expose the socket-level IP pinning used by the static crawler. Treat this as a separate, managed-browser trust boundary and retain static HTML as the fallback. See browser-renderer/README.md for setup.
+Site scans render up to three JavaScript application-shell pages through a separate, authenticated Chromium service. The application resolves and validates a public IP, sends that pinned address to the service, and Chromium maps only the requested hostname to that address. Other DNS names fail closed. The service is optional; scans retain static HTML when it is not configured or unavailable. See browser-renderer/README.md for deployment and Vercel configuration.

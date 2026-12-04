@@ -167,13 +167,16 @@ The current per-minute limits remain route-specific: text 40, document upload 15
 - The scan pipeline persists reports and page-level findings only. Raw fetched HTML is held in worker memory for analysis and is not stored in Neon or returned to the browser.
 
 
-## 17. Cloudflare Browser Run integration (Phase 2, Step 7 follow-up)
+## 17. Isolated IP-pinned Chromium renderer (security replacement)
 
-- The app uses Cloudflare Browser Run through its external Chrome DevTools Protocol (CDP) endpoint. No Oracle VM, Docker host, or local Chromium installation is required.
-- Each scan lazily creates one Browser Run session and reuses it for at most three JavaScript application-shell pages. The session has a fixed 60-second idle lifetime and is explicitly closed after the crawl.
-- Session creation supplies a strict \`allowedDomains: [submittedHostname]\` guardrail. Browser-level routing independently permits only same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. WebSockets, WebRTC, WebTransport, downloads, service workers, popups, and third-party hosts are blocked.
-- The app resolves and validates the submitted host before rendering and resolves it again after rendering. If the observed public IP changes during a scan, rendered HTML is discarded. This is a detection control, not socket pinning: Browser Run resolves the hostname within Cloudflare's network and does not expose the renderer's DNS-to-IP socket pinning mechanism.
-- The remote browser receives no Neon, QStash, OpenRouter, or Upstash credentials. Its only application credential is a least-privilege Cloudflare API token with Browser Rendering Edit permission, stored server-side as \`CLOUDFLARE_API_TOKEN\`; \`CLOUDFLARE_ACCOUNT_ID\` is also server-only.
-- At most three pages are rendered per scan, with a seven-second overall browser budget, a 3.2-second per-page navigation ceiling, and a 600 KB rendered-HTML ceiling. The crawler remains bounded to 20 pages, depth 3, concurrency 3, and a 15-second overall crawl budget.
-- Rendered HTML is held in memory for analysis and internal-link discovery. It is not stored in Neon or returned to the browser. If Browser Run is not configured, busy, unavailable, or over budget, the original static HTML is retained.
-- Cloudflare's hostname guardrail is not equivalent to socket-level DNS pinning. Before broad public launch, retain adversarial SSRF/DNS-rebinding verification and review Cloudflare's current Browser Run egress controls. If strict per-request IP pinning is mandatory, use a dedicated renderer with a controlled outbound proxy instead.
+- JavaScript rendering is delegated to a separate authenticated Chromium service under browser-renderer/. The production Vercel worker no longer connects to Cloudflare Browser Run.
+- The app resolves the submitted hostname using the same public/reserved-address validator used by the static crawler. It sends the selected public IP, exact hostname, URL, robots rules, and scan-scoped UUID to the isolated service.
+- Chromium host-resolver rules map only the requested hostname to the supplied IP and fail closed for all other DNS names. The app requires the same pinned IP for every rendered page in a scan; a changed resolution is rejected.
+- The renderer rejects private/reserved IPs, host mismatches, credentials, non-standard ports, and non-HTTP(S) URLs. Browser request routing allows only same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. Cross-host redirects, WebSockets, WebRTC, WebTransport, downloads, and service workers are blocked.
+- A fresh browser context is created per page; a browser process is reused only for the same scan session, hostname, and pinned IP. The service permits one active render, uses a server-side hard deadline, and terminates Chromium when a request times out or is cancelled.
+- Rendered DOM serialization is bounded before the full HTML string is created: a conservative size estimate and node ceiling are checked in Chromium, then the UTF-8 byte count is checked again by the application. The service returns at most 600 KB of HTML.
+- The container runs as an unprivileged user with a read-only filesystem, seccomp profile, bounded memory/CPU, and no application secrets in Chromium's process environment. The public HTTPS reverse proxy must retain bearer-token authentication; port 8787 is loopback-only.
+- Configure server-only Vercel variables BROWSER_RENDERER_URL and BROWSER_RENDERER_TOKEN. The renderer host stores the same token in its uncommitted .env file. See browser-renderer/README.md for deployment steps.
+- Cloudflare Browser Run environment variables are no longer used by the scan renderer and can be removed from Vercel after the replacement service is deployed and verified. The renderer is optional and static HTML remains the fallback when unavailable.
+- This design pins Chromium's hostname resolution to a validated IP. It does not replace host-level egress firewalling: keep the renderer host patched, restrict its exposed service port, and retain adversarial SSRF tests in CI.
+

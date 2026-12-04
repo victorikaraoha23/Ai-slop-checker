@@ -1,34 +1,42 @@
-# Cloudflare Browser Run renderer
+# Isolated, IP-pinned browser renderer
 
-AI Slop Checker uses Cloudflare Browser Run for isolated JavaScript rendering. This replaces the requirement to operate a dedicated Chromium Docker host; Oracle is not required.
+AI Slop Checker uses a separate Chromium service for JavaScript rendering. The service receives only a scan session ID, the requested URL, the validated hostname, the pinned public IP, and the applicable robots.txt rules. It does not receive database, queue, AI-provider, or Cloudflare credentials.
 
-## Cloudflare setup
+## Deploy the renderer
 
-1. In Cloudflare, create an API token with **Browser Rendering - Edit** permission scoped to the account that owns the Browser Run service.
-2. Copy the account ID and token into Vercel as server-only environment variables:
-   - \`CLOUDFLARE_ACCOUNT_ID\`
-   - \`CLOUDFLARE_API_TOKEN\`
-3. Configure both variables for Production and Preview, then redeploy.
+Requirements: a Linux host with Docker Compose, at least 1 GB of memory available to Chromium, and a stable HTTPS endpoint reachable by Vercel. For a host that also runs automation workloads, use at least 2 GB total RAM; a 1 GB micro VM is not a suitable shared host for Chromium.
 
-Do not use the Global API Key. Do not expose the token with a \`NEXT_PUBLIC_\` prefix or commit it to the repository.
+1. Generate a private bearer token on the host: `openssl rand -hex 32`.
+2. Create `browser-renderer/.env` with `BROWSER_RENDERER_TOKEN=<generated-token>`.
+3. Start the service: `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d --build`.
+4. Compose binds the service to `127.0.0.1:8787`; do not expose port 8787 directly to the public internet.
+5. Put an HTTPS reverse proxy in front of that loopback port. For Caddy, add a dedicated site block such as `renderer.example.com { reverse_proxy 127.0.0.1:8787 }`. Keep bearer-token authentication enabled; HTTPS alone is not authentication.
+6. Verify the public health endpoint returns `{"ok":true}` and that the service is reachable from Vercel.
 
-The connected Cloudflare MCP session can create and close Browser Run sessions, but its OAuth connection cannot create user API tokens. The token therefore needs to be created in the Cloudflare dashboard. The app needs only the Browser Rendering Edit permission; it does not need Workers, DNS, or account-administration permissions.
+Do not commit the .env file or put the bearer token in a NEXT_PUBLIC_ variable. Restrict the renderer hostname at the host firewall to the extent practical. The service must not be exposed without its bearer token.
 
-## Runtime behavior
+## Configure Vercel
 
-- The app creates a Browser Run CDP session only when a page is identified as a JavaScript application shell.
-- Each session is restricted by Cloudflare guardrails to the submitted hostname.
-- Playwright request routing also blocks cross-host requests, non-standard ports, non-GET/HEAD methods, robots-disallowed paths, WebSockets, WebRTC, WebTransport, downloads, and service workers.
-- One session is reused for up to three pages in a scan and closed after the crawl.
-- The renderer is limited to a seven-second scan budget, 3.2 seconds per navigation, and 600 KB of returned HTML.
-- Browser Run runs outside the Vercel application process and receives no application database, queue, AI, or rate-limit credentials.
+Set these server-only variables for Production (and Preview only if you intend to render in Preview):
 
-## DNS and SSRF boundary
+- `BROWSER_RENDERER_URL=https://renderer.example.com`
+- `BROWSER_RENDERER_TOKEN=<the-same-generated-token>`
 
-The application validates the target hostname with the existing public-address resolver before starting a browser session and checks it again after rendering. A changed IP causes the rendered result to be discarded.
+Redeploy after setting the variables. The application keeps static HTML as its fallback if the isolated renderer is not configured or temporarily unavailable.
 
-Cloudflare Browser Run does not expose the socket-level DNS pinning used by the static crawler. Its session guardrails restrict hostnames, not the exact resolved IP address. This means the managed browser integration has a different DNS-rebinding threat model from the existing static fetcher. Keep scans bounded, retain hostname guardrails, and run adversarial SSRF tests before broad public launch. If exact IP pinning is a hard requirement, use a renderer with a controlled outbound proxy rather than weakening the static fetcher.
+## Security controls
 
-## Quotas
+- The application resolves the submitted hostname with the static crawler's public-address validator and sends one selected IP to Chromium.
+- Chromium maps only the requested hostname to that exact address; all other DNS names fail closed.
+- The renderer rejects private/reserved pinned addresses, mismatched hosts, credentials, non-standard ports, and non-HTTP(S) URLs.
+- Playwright routing permits only same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. Cross-host redirects and requests, WebSockets, WebRTC, WebTransport, downloads, and service workers are blocked.
+- The same pinned IP is required for every rendered page in a scan. If the app's DNS resolution changes during the scan, rendering is rejected.
+- A fresh browser context is used for each page. One browser process is reused only within the same scan session, hostname, and pinned IP.
+- Rendering is limited to three pages per scan, a seven-second application budget, 3.2 seconds per page, 600 KB of returned HTML, one active render per service, and a server-side hard deadline.
+- The renderer runs as an unprivileged user, with a read-only container filesystem, a seccomp profile, bounded memory/CPU, and no application secrets in Chromium's environment.
 
-Browser Run is available on Free and Paid Cloudflare plans, but browser-time and concurrency limits differ by plan. Check the current [Browser Run limits](https://developers.cloudflare.com/browser-run/limits/) and [pricing](https://developers.cloudflare.com/browser-run/pricing/) before increasing scan volume. The app renders at most three pages per scan and only attempts rendering when the initial HTML looks like an application shell.
+The static crawler continues to use socket-level DNS pinning independently. This isolated renderer applies Chromium host-resolver rules to the validated address; keep the service and host firewall patched and retain the adversarial tests in CI.
+
+## Operations
+
+Check health at `/health`. Review container logs with `docker compose -f browser-renderer/compose.yml logs --tail=100`. Restart after updates with `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d --build`.
