@@ -114,16 +114,6 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
       reducedMotion: 'reduce',
     });
     await context.addInitScript(() => {
-      const Encoder = window.TextEncoder;
-      const encoder = new Encoder();
-      const byteLength = (value: string) => encoder.encode(value).byteLength;
-      Object.freeze(Encoder.prototype);
-      Object.freeze(Encoder);
-      Object.defineProperty(window, '__aiSlopUtf8ByteLength', {
-        value: Object.freeze(byteLength),
-        configurable: false,
-        writable: false,
-      });
       for (const api of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
         Object.defineProperty(window, api, {
           value: undefined,
@@ -169,12 +159,12 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
 
     const serialization = await page.evaluate((limit) => {
       const root = document.documentElement;
-      const byteLength = (
-        window as Window & { __aiSlopUtf8ByteLength?: (value: string) => number }
-      ).__aiSlopUtf8ByteLength;
       if (!root) return { ok: false as const, reason: 'missing-document-root' };
-      if (typeof byteLength !== 'function') return { ok: false as const, reason: 'missing-byte-counter' };
 
+      // Use a conservative character-based estimate in the page realm. The page
+      // can replace browser globals, so exact UTF-8 validation is performed in Node
+      // after serialization with Buffer.byteLength.
+      const estimateBytes = (value: string) => value.length * 6;
       let estimatedBytes = 0;
       let visitedNodes = 0;
       const walker = document.createTreeWalker(root, 0xffffffff);
@@ -185,19 +175,19 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
         }
         if (node.nodeType === 1) {
           const element = node as Element;
-          estimatedBytes += 128 + byteLength(element.tagName);
+          estimatedBytes += 128 + estimateBytes(element.tagName);
           for (const attribute of Array.from(element.attributes)) {
-            estimatedBytes += 16 + byteLength(attribute.name) + byteLength(attribute.value) * 6;
+            estimatedBytes += 16 + estimateBytes(attribute.name) + estimateBytes(attribute.value);
           }
         } else if (node.nodeValue) {
-          estimatedBytes += 16 + byteLength(node.nodeValue) * 6;
+          estimatedBytes += 16 + estimateBytes(node.nodeValue);
         }
         if (estimatedBytes > limit) {
           return { ok: false as const, reason: 'estimated-size-limit', estimatedBytes, visitedNodes };
         }
       }
       const serialized = root.outerHTML;
-      const serializedBytes = byteLength(serialized);
+      const serializedBytes = serialized.length;
       if (serializedBytes > limit) {
         return { ok: false as const, reason: 'serialized-size-limit', serializedBytes, visitedNodes };
       }
