@@ -82,7 +82,7 @@ export function createSafeBrowserRenderer(
       redirect: 'error',
       signal: AbortSignal.timeout(Math.max(250, timeoutMs)),
     });
-    const payload = await readBoundedJsonResponse(response, 700_000) as {
+    const payload = await readBoundedJsonResponse(response, 4_000_000) as {
       ok?: unknown;
       error?: unknown;
       html?: unknown;
