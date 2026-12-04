@@ -15,7 +15,8 @@
     "audit": "npm audit --audit-level=high",
     "security:check": "npm audit --audit-level=high",
     "typecheck:renderer": "npm run typecheck --prefix browser-renderer",
-    "audit:renderer": "npm audit --prefix browser-renderer --audit-level=high"
+    "audit:renderer": "npm audit --prefix browser-renderer --audit-level=high",
+    "test:renderer:integration": "node tests/renderer.integration.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -43,4 +44,4 @@
   "engines": {
     "node": ">=22.0.0 <23.0.0"
   }
-}\n
+}
