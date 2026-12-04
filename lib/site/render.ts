@@ -79,7 +79,7 @@ async function readBoundedResponse(
 }
 
 export async function runBeforeDeadline<T>(
-  operation: Promise<T>,
+  startOperation: () => Promise<T>,
   deadline: number,
   label: string,
 ): Promise<T> {
@@ -89,7 +89,7 @@ export async function runBeforeDeadline<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      operation,
+      Promise.resolve().then(startOperation),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () =>
@@ -112,12 +112,37 @@ export async function serializePageHtmlWithinLimit(
   maxBytes = MAX_RENDER_HTML_BYTES,
 ): Promise<string> {
   const html = await page.evaluate((limit) => {
-    const serialized = document.documentElement?.outerHTML ?? '';
-    return new TextEncoder().encode(serialized).byteLength <= limit
-      ? serialized
-      : null;
+    const root = document.documentElement;
+    const byteLength = (
+      window as Window & { __aiSlopUtf8ByteLength?: (value: string) => number }
+    ).__aiSlopUtf8ByteLength;
+    if (!root || typeof byteLength !== 'function') return null;
+
+    // Bound the likely serialized size before allocating the full HTML string.
+    // Escaped text and attribute values expand by at most six UTF-8 bytes/byte.
+    let estimatedBytes = 0;
+    let visitedNodes = 0;
+    const walker = document.createTreeWalker(root, 0xffffffff);
+    for (let node: Node | null = root; node; node = walker.nextNode()) {
+      visitedNodes += 1;
+      if (visitedNodes > 20_000) return null;
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        estimatedBytes += 128 + byteLength(element.tagName);
+        for (const attribute of Array.from(element.attributes)) {
+          estimatedBytes +=
+            16 + byteLength(attribute.name) + byteLength(attribute.value) * 6;
+        }
+      } else if (node.nodeValue) {
+        estimatedBytes += 16 + byteLength(node.nodeValue) * 6;
+      }
+      if (estimatedBytes > limit) return null;
+    }
+
+    const serialized = root.outerHTML;
+    return byteLength(serialized) <= limit ? serialized : null;
   }, maxBytes);
-  if (typeof html !== 'string')
+  if (typeof html !== 'string' || Buffer.byteLength(html, 'utf8') > maxBytes)
     throw new Error('Rendered HTML exceeded the configured page limit.');
   return html;
 }
@@ -246,16 +271,21 @@ export function createSafeBrowserRenderer(
   let browser: Browser | null = null;
   let sessionId: string | null = null;
   let scanAddress: string | null = null;
+  let shuttingDown = false;
+  let closePromise: Promise<void> | null = null;
+  const closedSessions = new Set<string>();
+
+  async function closeSessionOnce(id: string): Promise<void> {
+    if (!config || closedSessions.has(id)) return;
+    closedSessions.add(id);
+    await closeBrowserRunSession(config.accountId, config.apiToken, id);
+  }
 
   async function getBrowser(timeoutMs: number): Promise<Browser> {
     if (!config) throw new Error('Cloudflare Browser Run is not configured.');
+    if (shuttingDown) throw new Error('Browser renderer is shutting down.');
     if (browser?.isConnected()) return browser;
-    if (sessionId)
-      await closeBrowserRunSession(
-        config.accountId,
-        config.apiToken,
-        sessionId,
-      );
+    if (sessionId) await closeSessionOnce(sessionId);
     browser = null;
     sessionId = null;
     const session = await createBrowserRunSession(
@@ -264,20 +294,30 @@ export function createSafeBrowserRenderer(
       host,
       timeoutMs,
     );
+    if (shuttingDown) {
+      await closeSessionOnce(session.sessionId);
+      throw new Error('Browser renderer is shutting down.');
+    }
     sessionId = session.sessionId;
     try {
-      browser = await connectOverCDP(session.webSocketDebuggerUrl, {
-        headers: { Authorization: 'Bearer ' + config.apiToken },
-        timeout: Math.max(500, Math.min(2_500, timeoutMs)),
-      });
-      return browser;
-    } catch (error) {
-      await closeBrowserRunSession(
-        config.accountId,
-        config.apiToken,
-        session.sessionId,
+      const connectedBrowser = await connectOverCDP(
+        session.webSocketDebuggerUrl,
+        {
+          headers: { Authorization: 'Bearer ' + config.apiToken },
+          timeout: Math.max(500, Math.min(2_500, timeoutMs)),
+        },
       );
-      sessionId = null;
+      if (shuttingDown) {
+        await connectedBrowser.close().catch(() => undefined);
+        await closeSessionOnce(session.sessionId);
+        if (sessionId === session.sessionId) sessionId = null;
+        throw new Error('Browser renderer is shutting down.');
+      }
+      browser = connectedBrowser;
+      return connectedBrowser;
+    } catch (error) {
+      await closeSessionOnce(session.sessionId);
+      if (sessionId === session.sessionId) sessionId = null;
       throw error;
     }
   }
@@ -288,6 +328,13 @@ export function createSafeBrowserRenderer(
     robotsTxt: string,
     crawlDeadline: number,
   ): Promise<RenderPageResult> {
+    if (shuttingDown)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error: 'Browser renderer is shutting down.',
+      };
     if (!isJavascriptShell(html))
       return { html, attempted: false, rendered: false };
     if (!config)
@@ -335,7 +382,7 @@ export function createSafeBrowserRenderer(
       // Cloudflare enforces the hostname allowlist. DNS checks detect changes
       // around the session, but Browser Run does not expose socket-level pinning.
       const resolved = await runBeforeDeadline(
-        resolveAddress(host, Math.min(1_500, remaining)),
+        () => resolveAddress(host, Math.min(1_500, remaining)),
         deadline,
         'DNS validation',
       );
@@ -349,61 +396,75 @@ export function createSafeBrowserRenderer(
         throw new Error('JavaScript rendering time budget exhausted.');
 
       const activeBrowser = await runBeforeDeadline(
-        getBrowser(Math.min(2_000, remaining)),
+        () => getBrowser(Math.min(2_000, remaining)),
         deadline,
         'Browser session setup',
       );
       context = await runBeforeDeadline(
-        activeBrowser.newContext({
-          javaScriptEnabled: true,
-          serviceWorkers: 'block',
-          acceptDownloads: false,
-          ignoreHTTPSErrors: false,
-          viewport: { width: 1365, height: 900 },
-          deviceScaleFactor: 1,
-          reducedMotion: 'reduce',
-        }),
+        () =>
+          activeBrowser.newContext({
+            javaScriptEnabled: true,
+            serviceWorkers: 'block',
+            acceptDownloads: false,
+            ignoreHTTPSErrors: false,
+            viewport: { width: 1365, height: 900 },
+            deviceScaleFactor: 1,
+            reducedMotion: 'reduce',
+          }),
         deadline,
         'Browser context creation',
       );
       await runBeforeDeadline(
-        context.addInitScript(() => {
-          for (const api of [
-            'RTCPeerConnection',
-            'webkitRTCPeerConnection',
-            'WebTransport',
-          ]) {
-            Object.defineProperty(window, api, {
-              value: undefined,
+        () =>
+          context!.addInitScript(() => {
+            const Encoder = window.TextEncoder;
+            const encoder = new Encoder();
+            const byteLength = (value: string) =>
+              encoder.encode(value).byteLength;
+            Object.freeze(Encoder.prototype);
+            Object.freeze(Encoder);
+            Object.defineProperty(window, '__aiSlopUtf8ByteLength', {
+              value: Object.freeze(byteLength),
               configurable: false,
               writable: false,
             });
-          }
-        }),
+            for (const api of [
+              'RTCPeerConnection',
+              'webkitRTCPeerConnection',
+              'WebTransport',
+            ]) {
+              Object.defineProperty(window, api, {
+                value: undefined,
+                configurable: false,
+                writable: false,
+              });
+            }
+          }),
         deadline,
         'Browser initialization',
       );
       await runBeforeDeadline(
-        context.route('**/*', async (route) => {
-          if (
-            !isAllowedBrowserRequest(
-              route.request().url(),
-              route.request().method(),
-              host,
-              robotsTxt,
-            )
-          ) {
-            await route.abort('blockedbyclient');
-            return;
-          }
-          await route.continue();
-        }),
+        () =>
+          context!.route('**/*', async (route) => {
+            if (
+              !isAllowedBrowserRequest(
+                route.request().url(),
+                route.request().method(),
+                host,
+                robotsTxt,
+              )
+            ) {
+              await route.abort('blockedbyclient');
+              return;
+            }
+            await route.continue();
+          }),
         deadline,
         'Request guard setup',
       );
       context.routeWebSocket('**/*', (socket) => socket.close());
       page = await runBeforeDeadline(
-        context.newPage(),
+        () => context!.newPage(),
         deadline,
         'Page creation',
       );
@@ -417,10 +478,11 @@ export function createSafeBrowserRenderer(
       });
 
       const response = await runBeforeDeadline(
-        page.goto(target.toString(), {
-          waitUntil: 'domcontentloaded',
-          timeout: Math.min(MAX_PAGE_RENDER_MS, remaining),
-        }),
+        () =>
+          page!.goto(target.toString(), {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.min(MAX_PAGE_RENDER_MS, remaining),
+          }),
         deadline,
         'Page navigation',
       );
@@ -429,9 +491,10 @@ export function createSafeBrowserRenderer(
           'Browser Run navigation did not return a successful page.',
         );
       await runBeforeDeadline(
-        page.waitForLoadState('networkidle', {
-          timeout: Math.min(450, Math.max(1, deadline - Date.now())),
-        }),
+        () =>
+          page!.waitForLoadState('networkidle', {
+            timeout: Math.min(450, Math.max(1, deadline! - Date.now())),
+          }),
         deadline,
         'Page stabilization',
       ).catch(() => undefined);
@@ -452,7 +515,7 @@ export function createSafeBrowserRenderer(
       if (deadline - Date.now() < 250)
         throw new Error('JavaScript rendering time budget exhausted.');
       const after = await runBeforeDeadline(
-        resolveAddress(host, Math.min(1_000, deadline - Date.now())),
+        () => resolveAddress(host, Math.min(1_000, deadline! - Date.now())),
         deadline,
         'Final DNS validation',
       );
@@ -462,10 +525,12 @@ export function createSafeBrowserRenderer(
         );
 
       const renderedHtml = await runBeforeDeadline(
-        serializePageHtmlWithinLimit(page),
+        () => serializePageHtmlWithinLimit(page!),
         deadline,
         'Rendered HTML serialization',
       );
+      if (Buffer.byteLength(renderedHtml, 'utf8') > MAX_RENDER_HTML_BYTES)
+        throw new Error('Rendered HTML exceeded the configured page limit.');
       const words = extractVisibleText(renderedHtml, {
         excludeNavigation: true,
         maxLength: 2_000,
@@ -522,23 +587,24 @@ export function createSafeBrowserRenderer(
       );
       return task;
     },
-    async close(): Promise<void> {
-      await queue;
-      if (browser) {
-        await Promise.race([
-          browser.close().catch(() => undefined),
-          new Promise<void>((resolve) => setTimeout(resolve, 750)),
-        ]);
+    close(): Promise<void> {
+      if (closePromise) return closePromise;
+      shuttingDown = true;
+      closePromise = (async () => {
+        await queue;
+        const activeBrowser = browser;
         browser = null;
-      }
-      if (config && sessionId) {
-        await closeBrowserRunSession(
-          config.accountId,
-          config.apiToken,
-          sessionId,
-        );
+        if (activeBrowser) {
+          await Promise.race([
+            activeBrowser.close().catch(() => undefined),
+            new Promise<void>((resolve) => setTimeout(resolve, 750)),
+          ]);
+        }
+        const activeSessionId = sessionId;
         sessionId = null;
-      }
+        if (activeSessionId) await closeSessionOnce(activeSessionId);
+      })();
+      return closePromise;
     },
   };
 }
