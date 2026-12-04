@@ -46,7 +46,7 @@ test('browser DNS rules pin the requested hostname and fail closed for other nam
   assert.equal(hostResolverRules('93.184.216.34', '93.184.216.34'), 'MAP * ~NOTFOUND');
   assert.equal(
     hostResolverRules('2001:4860:4860::8888', '2001:4860:4860::8888'),
-    'MAP * ~NOTFOUND, EXCLUDE localhost',
+    'MAP * ~NOTFOUND',
   );
 });
 
