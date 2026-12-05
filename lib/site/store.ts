@@ -11,6 +11,7 @@ export interface ScanRecord {
   attempts: number;
   include_text: boolean;
   lease_expires_at: string | null;
+  lease_token: string;
 }
 
 export async function createSiteScan(url: string, host: string, includeText = true): Promise<string> {
@@ -34,7 +35,7 @@ export async function setQStashMessageId(scanId: string, messageId: string): Pro
   const sql = getSiteDatabase();
   await sql`
     UPDATE site_scans SET qstash_message_id = ${messageId}, updated_at = now()
-    WHERE id = ${scanId}::uuid
+    WHERE id = ${scanId}::uuid AND status = 'queued'
   `;
 }
 
@@ -47,12 +48,14 @@ export async function claimSiteScan(scanId: string): Promise<ScanRecord | null> 
         attempts = attempts + 1,
         started_at = COALESCE(started_at, now()),
         lease_expires_at = now() + interval '35 seconds',
+        lease_token = gen_random_uuid(),
         updated_at = now(),
         error_message = NULL
     WHERE id = ${scanId}::uuid
       AND status IN ('queued', 'running')
       AND (lease_expires_at IS NULL OR lease_expires_at < now())
-    RETURNING id, target_url, host, status, stage, attempts, include_text, lease_expires_at
+    RETURNING id, target_url, host, status, stage, attempts, include_text,
+              lease_expires_at, lease_token
   `;
   return (rows[0] as ScanRecord | undefined) ?? null;
 }
@@ -85,40 +88,60 @@ export async function getSiteScanEvents(scanId: string) {
 
 export async function updateSiteScanProgress(
   scanId: string,
+  leaseToken: string,
   stage: string,
   message: string,
   crawl?: Pick<CrawlResult, 'discovered' | 'scanned' | 'failed' | 'skipped' | 'coverage' | 'complete' | 'robotsTxt'>,
 ): Promise<void> {
   const sql = getSiteDatabase();
   if (crawl) {
+    const metadata = {
+      discovered: crawl.discovered, scanned: crawl.scanned, failed: crawl.failed,
+      skipped: crawl.skipped, coverage: crawl.coverage,
+    };
     await sql`
-      UPDATE site_scans
-      SET stage = ${stage}, discovered = ${crawl.discovered}, scanned = ${crawl.scanned},
-          failed = ${crawl.failed}, skipped = ${crawl.skipped}, coverage = ${crawl.coverage},
-          crawl_complete = ${crawl.complete}, robots_status = ${crawl.robotsTxt},
-          lease_expires_at = now() + interval '35 seconds', updated_at = now()
-      WHERE id = ${scanId}::uuid AND status = 'running'
-    `;
-    await sql`
+      WITH updated AS (
+        UPDATE site_scans
+        SET stage = ${stage},
+            discovered = ${crawl.discovered}, scanned = ${crawl.scanned},
+            failed = ${crawl.failed}, skipped = ${crawl.skipped},
+            coverage = ${crawl.coverage}, crawl_complete = ${crawl.complete},
+            robots_status = ${crawl.robotsTxt},
+            lease_expires_at = now() + interval '35 seconds',
+            updated_at = now()
+        WHERE id = ${scanId}::uuid
+          AND status = 'running'
+          AND lease_token = ${leaseToken}::uuid
+          AND lease_expires_at > now()
+        RETURNING id
+      )
       INSERT INTO site_scan_events (scan_id, stage, message, metadata)
-      VALUES (${scanId}::uuid, ${stage}, ${message},
-        ${JSON.stringify({ discovered: crawl.discovered, scanned: crawl.scanned, failed: crawl.failed, skipped: crawl.skipped, coverage: crawl.coverage })}::jsonb)
+      SELECT id, ${stage}, ${message}, ${JSON.stringify(metadata)}::jsonb
+      FROM updated
     `;
-  } else {
-    await sql`
-      UPDATE site_scans
-      SET stage = ${stage}, lease_expires_at = now() + interval '35 seconds', updated_at = now()
-      WHERE id = ${scanId}::uuid AND status = 'running'
-    `;
-    await sql`
-      INSERT INTO site_scan_events (scan_id, stage, message)
-      VALUES (${scanId}::uuid, ${stage}, ${message})
-    `;
+    return;
   }
+  await sql`
+    WITH updated AS (
+      UPDATE site_scans
+      SET stage = ${stage},
+          lease_expires_at = now() + interval '35 seconds',
+          updated_at = now()
+      WHERE id = ${scanId}::uuid
+        AND status = 'running'
+        AND lease_token = ${leaseToken}::uuid
+        AND lease_expires_at > now()
+      RETURNING id
+    )
+    INSERT INTO site_scan_events (scan_id, stage, message)
+    SELECT id, ${stage}, ${message}
+    FROM updated
+  `;
 }
 
 export async function completeSiteScan(
   scanId: string,
+  leaseToken: string,
   report: SiteScanReport,
   crawl: CrawlResult,
 ): Promise<void> {
@@ -153,8 +176,11 @@ export async function completeSiteScan(
           robots_status = ${crawl.robotsTxt},
           report = ${JSON.stringify(report.data)}::jsonb,
           completed_at = now(), updated_at = now(), lease_expires_at = NULL,
-          error_message = NULL
-      WHERE id = ${scanId}::uuid AND status = 'running'
+          lease_token = NULL, error_message = NULL
+      WHERE id = ${scanId}::uuid
+        AND status = 'running'
+        AND lease_token = ${leaseToken}::uuid
+        AND lease_expires_at > now()
       RETURNING id
     )
     INSERT INTO site_scan_pages (
@@ -174,7 +200,9 @@ export async function completeSiteScan(
       updated_at = now()
     RETURNING scan_id
   `;
-  if (!savedPages.length) throw new Error('Scan report could not be committed.');
+  if (!savedPages.length) {
+    throw new Error('Scan lease was lost or report could not be committed.');
+  }
   await sql`
     INSERT INTO site_scan_events (scan_id, stage, message, metadata)
     VALUES (${scanId}::uuid, 'completed', 'Website scan completed.',
@@ -182,21 +210,51 @@ export async function completeSiteScan(
   `;
 }
 
-export async function failSiteScan(scanId: string, message: string, terminal: boolean): Promise<void> {
+export async function failSiteScan(
+  scanId: string,
+  message: string,
+  terminal: boolean,
+  leaseToken?: string,
+): Promise<void> {
   const sql = getSiteDatabase();
+  const safeMessage = message.slice(0, 300);
+  if (leaseToken) {
+    await sql`
+      WITH updated AS (
+        UPDATE site_scans
+        SET status = ${terminal ? 'failed' : 'queued'},
+            stage = ${terminal ? 'failed' : 'retrying'},
+            error_message = ${safeMessage},
+            lease_expires_at = NULL,
+            lease_token = NULL,
+            updated_at = now()
+        WHERE id = ${scanId}::uuid
+          AND status = 'running'
+          AND lease_token = ${leaseToken}::uuid
+          AND lease_expires_at > now()
+        RETURNING id
+      )
+      INSERT INTO site_scan_events (scan_id, stage, message)
+      SELECT id, ${terminal ? 'failed' : 'retrying'}, ${safeMessage}
+      FROM updated
+    `;
+    return;
+  }
+
+  // QStash's terminal callback has no worker lease token. It may only
+  // finalize a queued scan, never a worker that has already claimed it.
   await sql`
     WITH updated AS (
       UPDATE site_scans
-      SET status = ${terminal ? 'failed' : 'queued'},
-          stage = ${terminal ? 'failed' : 'retrying'},
-          error_message = ${message.slice(0, 300)},
-          lease_expires_at = NULL,
+      SET status = 'failed', stage = 'failed',
+          error_message = ${safeMessage},
+          lease_expires_at = NULL, lease_token = NULL,
           updated_at = now()
-      WHERE id = ${scanId}::uuid AND status <> 'completed'
+      WHERE id = ${scanId}::uuid AND status = 'queued'
       RETURNING id
     )
     INSERT INTO site_scan_events (scan_id, stage, message)
-    SELECT id, ${terminal ? 'failed' : 'retrying'}, ${message.slice(0, 300)}
+    SELECT id, 'failed', ${safeMessage}
     FROM updated
   `;
 }
