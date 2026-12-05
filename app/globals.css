@@ -330,7 +330,6 @@ footer span:last-child { max-width: 66ch; text-align: right; }
 .result { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); column-gap: 18px; }
 .verdict-col { grid-column: 1; }
 .receipt-col { grid-column: 2; }
-.report { display: none; }
 @media (max-width: 960px) {
   .result { grid-template-columns: 1fr; }
   .verdict-col, .receipt-col { grid-column: 1; }
