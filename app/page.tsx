@@ -344,6 +344,28 @@ export default function HomePage() {
             </ol>
           </figure>
         </section>
+        {busy ? (
+          <section className="scan-progress" aria-live="polite" aria-label="Website audit progress">
+            <div className="progress-heading">
+              <span className="progress-pulse" aria-hidden="true" />
+              <div>
+                <p className="report-h">Audit in progress</p>
+                <h2>{log[log.length - 1]?.label ?? 'Preparing your website audit'}</h2>
+                <p className="fine">We’re working through the site and collecting evidence. Larger websites can take several minutes.</p>
+              </div>
+            </div>
+            <ol className="progress-events">
+              {log.slice(-5).map((item, index) => (
+                <li key={index} className={item.hit ? 'hit' : ''}>
+                  <span className="progress-marker" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  <b>{item.hit ? 'FOUND' : 'IN PROGRESS'}</b>
+                </li>
+              ))}
+            </ol>
+            {activeScanId ? <p className="fine progress-saved">Your scan ID is saved in this browser tab. You can resume tracking if you leave and return.</p> : null}
+          </section>
+        ) : null}
         <section className="stats" aria-label="Lab capabilities">
           <div className="stat"><b>8</b><span>text analysis engines</span></div>
           <div className="stat"><b>25</b><span>design checks</span></div>
