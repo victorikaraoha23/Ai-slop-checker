@@ -16,7 +16,7 @@ It is not an AI-authorship detector. Generic phrases, writing rhythm, vocabulary
 - **Queue:** Upstash QStash delivers production scan jobs and retries failed deliveries.
 - **Rate limiting:** Upstash Redis REST API provides distributed rate limiting. Production and Preview fail closed if it is unavailable.
 - **Static crawling:** A bounded same-host crawler uses the shared SSRF-safe fetcher, validates redirects, observes robots.txt, and discovers URLs through internal links and sitemaps.
-- **Rendering:** A separate authenticated Dockerized Chromium service is implemented but is not yet confirmed deployed and connected to Production. When not configured, the crawler retains static HTML.
+- **Rendering:** Optional Browserless shared-fleet Chromium through Playwright CDP. It is disabled until BROWSERLESS_TOKEN is configured; when unavailable, the crawler retains static HTML. Browserless does not expose socket-level IP pinning, unlike the separate hardened renderer implementation retained in the repository.
 - **Analysis:** Deterministic HTML/content checks, builder fingerprints, writing-style analysis, finding aggregation, recommendations, and optional OpenRouter explanation.
 - **Observability:** Scan lifecycle events are persisted in Neon and structured logs are emitted by the application.
 
@@ -41,7 +41,7 @@ Local development and eligible non-production environments may use bounded inlin
 - `lib/api.ts`: shared API validation, response, rate-limit, and bounded-body helpers.
 - `lib/safe-fetch.ts`: DNS validation, socket pinning, redirect validation, and bounded outbound fetch.
 - `lib/site/crawl.ts`: bounded same-host discovery and page fetching.
-- `lib/site/render.ts`: application-side renderer client, per-scan DNS pinning, deadline and response validation.
+- lib/site/render.ts: Browserless CDP connection, same-host request filtering, per-scan DNS change detection, deadline and HTML-size validation.
 - `lib/site/robots.ts`: robots parsing and browser request policy.
 - `lib/site/store.ts`: scan persistence and lifecycle transitions.
 - `lib/site/runner.ts`: orchestration of crawling, deterministic analysis, aggregation, and report generation.
@@ -68,18 +68,17 @@ Keep domain logic independent of HTTP handlers. Route handlers validate, call ap
 - Observe robots.txt conservatively. If robots cannot be safely checked, do not crawl pages.
 - Do not fetch arbitrary assets or submit state-changing browser requests.
 
-### Browser renderer
+### Browserless managed browser
 
-- Renderer is a separate process and trust boundary. It must not receive application/database/queue/AI secrets.
-- Authenticate all non-health endpoints with a high-entropy bearer token; compare credentials in constant time.
-- Accept only validated public IPs and exact host/URL matches.
-- Pin one hostname to one validated IP for the complete scan session; reject DNS changes during that session.
-- Chromium host resolver rules map only the requested hostname; other names fail closed.
-- Allow only same-host HTTP(S), standard ports, GET/HEAD, and robots-allowed paths. Block cross-host navigation, WebSockets, downloads, service workers, WebRTC, and WebTransport.
-- Use a fresh browser context per page; bound process reuse to a single scan session, host, and pinned IP.
-- Bound request body, navigation deadline, HTML serialization, concurrency, CPU, memory, and temporary storage.
-- Keep the container unprivileged, read-only, seccomp-confined, and without application secrets.
-- Host firewall/egress controls are mandatory defense-in-depth before public production use. Browser routing and resolver rules are not equivalent to host-level socket isolation.
+- Keep Browserless credentials server-only; never expose the token to client code or log the token-bearing CDP URL.
+- Accept only validated public HTTP/HTTPS target URLs on standard ports.
+- Restrict browser requests to the submitted hostname, GET/HEAD, standard ports, and robots-allowed paths; validate the final URL.
+- Block service workers and WebSockets, use a fresh context per page, and close the remote browser session after each scan.
+- Bound rendering to three pages per scan, a seven-second overall renderer budget, 3.2 seconds per page, and 600 KB of returned HTML.
+- Check DNS before and after rendering and reject observed address changes within a scan.
+- Browserless resolves target hostnames inside its own network. The application cannot pin its remote outbound socket to the IP resolved by Vercel. These controls reduce exposure but do not eliminate DNS-rebinding/SSRF risk.
+- Keep the static crawler's socket-level IP pinning unchanged. Do not describe Browserless rendering as providing the same protection.
+- Before broad public launch, test Browserless egress against adversarial SSRF and DNS-rebinding cases. If strict socket-level pinning is mandatory, use the hardened self-hosted Chromium service retained in browser-renderer/ and re-integrate its authenticated endpoint instead.
 
 ### API, secrets, and data
 
@@ -135,8 +134,8 @@ Implemented initial capabilities:
 - Optional AI explanation of website findings.
 
 Not yet complete or not yet validated as comprehensive capabilities:
-- Production deployment and end-to-end verification of the custom Chromium service.
-- Container-level integration tests that exercise a real Chromium process and the complete authenticated HTTP service.
+- Browserless production configuration and live CDP verification; adversarial SSRF/DNS-rebinding verification of the remote browser egress boundary.
+- Production verification of Browserless configuration and remote-browser egress behavior.
 - Host-level renderer egress firewalling and operational monitoring.
 - Resumable, checkpointed multi-batch crawling for large websites.
 - Comprehensive technical SEO and indexability checks.
@@ -157,17 +156,17 @@ Keep the current stack unless measured evidence demonstrates a limitation:
 - Neon PostgreSQL.
 - Upstash QStash for durable job delivery.
 - Upstash Redis for distributed rate limiting.
-- Separate Dockerized Chromium renderer.
+- Browserless shared-fleet Chromium through Playwright CDP for the initial zero-cost rendering phase; retain the self-hosted IP-pinned Chromium service as a stricter-security alternative.
 - OpenRouter as an optional analysis/explanation provider.
 - GitHub Actions, TypeScript checks, unit/API tests, Playwright, dependency audits.
 
-Do not introduce another database, queue, backend framework, Kubernetes, Kafka, or a fleet of microservices without a specific workload and operational case. Cloudflare may be evaluated as a renderer hosting provider only if it can satisfy the existing container, browser, networking, resource, and security requirements. Do not revert to an unpinned managed browser integration merely for deployment convenience.
+Do not introduce another database, queue, backend framework, Kubernetes, Kafka, or a fleet of microservices without a specific workload and operational case. Browserless is the chosen managed browser for the initial free-tier phase. Its remote DNS resolution is a documented security trade-off; if testing shows the residual SSRF risk is unacceptable, use the retained self-hosted renderer with controlled outbound networking instead.
 
 ## 9. Approved evolution path
 
 1. Stabilize scan lifecycle transitions, report aggregation, and documentation.
-2. Add real service/container integration tests for Chromium.
-3. Deploy the renderer to a Docker-capable host with sufficient memory, HTTPS, bearer authentication, and host egress controls; configure Vercel only after verification.
+2. Configure Browserless with a server-only token and verify a real CDP session without running customer scans.
+3. Perform adversarial SSRF/DNS-rebinding tests against Browserless. If the managed-browser trust boundary is unacceptable, deploy the retained self-hosted renderer to a Docker-capable host with HTTPS, bearer authentication, and host egress controls.
 4. Improve crawl checkpoints and resumability before increasing page limits.
 5. Build independent audit engines that emit normalized evidence.
 6. Add versioned rule definitions, deterministic domain scores, confidence, and coverage.
