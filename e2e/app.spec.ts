@@ -211,11 +211,19 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.locator('footer')).toContainText(/stored for up to 30 days/);
   });
 
-  test('Site tab: invalid URL shows error, private blocked', async ({ page }) => {
+  test('Site tab: invalid URL is rejected by browser validation', async ({ page }) => {
+    let createRequests = 0;
+    await page.route('**/api/site', async (route) => {
+      createRequests++;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false }) });
+    });
     await page.goto('/');
-    await page.getByPlaceholder('https://yourwebsite.com').fill('not-a-url');
+    const urlInput = page.getByPlaceholder('https://yourwebsite.com');
+    await urlInput.fill('not-a-url');
+    await expect(urlInput).toHaveJSProperty('validity.valid', false);
     await page.getByRole('button', { name: 'Start audit' }).click();
-    await expect(page.locator('.err').first()).toContainText(/URL|valid|invalid/i);
+    await expect(urlInput).toBeFocused();
+    expect(createRequests).toBe(0);
   });
 
   test('Share button generates a slop receipt PNG', async ({ page }) => {
