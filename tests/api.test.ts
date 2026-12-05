@@ -5,7 +5,7 @@ import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
-import { rateLimit, readBoundedJsonResponse } from '../lib/api';
+import { rateLimit, readBoundedJsonResponse, readJsonStrict, ApiRequestError } from '../lib/api';
 import { analyzeHtml } from '../lib/analyze';
 import { verifyQStashRequest } from '../lib/site/qstash';
 import { getSiteDatabase } from '../lib/site/db';
@@ -76,6 +76,24 @@ async function main() {
     check('rate limiter allows first request', first.allowed && !first.unavailable);
     check('rate limiter blocks request over limit', !second.allowed && !second.unavailable);
   }
+  console.log('strict-request-json');
+  {
+    const valid = await readJsonStrict(jsonReq({ url: 'https://example.com' }));
+    check('strict JSON reader accepts object body', valid.url === 'https://example.com');
+    let invalidJson = false;
+    try { await readJsonStrict(new NextRequest('http://localhost/api/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad json' })); }
+    catch (error) { invalidJson = error instanceof ApiRequestError && error.code === 'INVALID_JSON' && error.status === 400; }
+    check('strict JSON reader identifies malformed JSON', invalidJson);
+    let invalidShape = false;
+    try { await readJsonStrict(new NextRequest('http://localhost/api/x', { method: 'POST', body: '[]' })); }
+    catch (error) { invalidShape = error instanceof ApiRequestError && error.code === 'INVALID_BODY'; }
+    check('strict JSON reader rejects non-object JSON', invalidShape);
+    let tooLarge = false;
+    try { await readJsonStrict(new NextRequest('http://localhost/api/x', { method: 'POST', headers: { 'content-length': '300000' }, body: '{}' })); }
+    catch (error) { tooLarge = error instanceof ApiRequestError && error.code === 'BODY_TOO_LARGE' && error.status === 413; }
+    check('strict JSON reader identifies oversized bodies', tooLarge);
+  }
+
   console.log('bounded-provider-response');
   {
     const parsed = await readBoundedJsonResponse(new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] })), 1024) as { choices: Array<{ message: { content: string } }> };
