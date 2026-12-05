@@ -6,7 +6,6 @@ import { DocLab } from '@/components/DocLab';
 import { SiteLab, SiteReport, SiteScanProgressPanel, type SiteScanProgress } from '@/components/SiteLab';
 import { ShotUploader } from '@/components/ShotUploader';
 import { ResultView } from '@/components/ResultView';
-import { ImprovementPlan } from '@/components/Forensics';
 import { analyzeImageFile } from '@/lib/image';
 import { drawBlobField, drawScoreBadge } from '@/lib/canvas';
 import { renderReceiptPng, type ReceiptData } from '@/lib/receipt';
