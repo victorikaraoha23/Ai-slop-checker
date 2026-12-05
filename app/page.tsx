@@ -23,7 +23,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'doc', label: 'Document' },
   { id: 'shot', label: 'Screenshot' },
 ];
-const CAP = 'Sensor array live. Every input gets dissected: markup, prose, pixels.';
+const CAP = 'A closer look at the structure, content and visual signals found across your website.';
 const SITE_SCAN_STORAGE_KEY = 'slopcheck:active-site-scan';
 const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
@@ -299,7 +299,7 @@ export default function HomePage() {
   return (
     <div className="wrap">
       <header className="top">
-        <span className="mark">slop<span className="slash">/</span>check <span className="live"><i />LIVE</span></span>
+        <span className="mark">AI <span className="slash">/</span> Slop Checker <span className="live"><i />AUDIT ENGINE</span></span>
         <span className="tag">A forensic lab for machine-made content</span>
       </header>
       <div className="ticker" aria-hidden="true">
@@ -345,9 +345,9 @@ export default function HomePage() {
           </figure>
         </section>
         <section className="stats" aria-label="Lab capabilities">
-          <div className="stat"><b>8</b><span>text engines</span></div>
-          <div className="stat"><b>25</b><span>design detectors</span></div>
-          <div className="stat"><b>7</b><span>builder fingerprints</span></div>
+          <div className="stat"><b>8</b><span>text analysis engines</span></div>
+          <div className="stat"><b>25</b><span>design checks</span></div>
+          <div className="stat"><b>7</b><span>builder signatures</span></div>
           <div className="stat"><b>30</b><span>day scan retention</span></div>
         </section>
         {siteReport ? (
