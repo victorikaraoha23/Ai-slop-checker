@@ -46,12 +46,18 @@ export default function HomePage() {
     if (canvasRef.current) return drawBlobField(canvasRef.current);
   }, []);
   useEffect(() => {
-    const savedTheme = window.localStorage.getItem('slopcheck:theme');
-    if (savedTheme === 'light' || savedTheme === 'dark') {
-      setTheme(savedTheme);
-    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      setTheme('dark');
-    }
+    // Defer the preference update until after the effect has completed. This
+    // avoids a synchronous cascading render while still restoring the saved
+    // theme immediately after the page mounts.
+    const timer = window.setTimeout(() => {
+      const savedTheme = window.localStorage.getItem('slopcheck:theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        setTheme(savedTheme);
+      } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        setTheme('dark');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
