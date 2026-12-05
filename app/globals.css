@@ -265,3 +265,82 @@ footer span:last-child { max-width: 66ch; text-align: right; }
   .top-actions .tag { display: none; }
   .theme-toggle { min-height: 32px; padding-inline: 9px; }
 }
+
+
+/* Phase 2: structured, evidence-first audit experience */
+.scan-progress { padding: 22px; }
+.progress-topline { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.progress-kicker, .progress-status { font-family: var(--mono); font-size: 9px; letter-spacing: .09em; }
+.progress-kicker { color: var(--grey); font-weight: 600; }
+.progress-status { margin-left: auto; color: var(--pink-deep); }
+.progress-heading h2 { margin: 0 0 6px; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.04em; }
+.progress-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; list-style: none; padding: 0; margin: 22px 0; }
+.progress-steps li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--faint); font-size: 11px; }
+.step-dot { display: grid; place-items: center; flex: none; width: 23px; height: 23px; border: 1px solid var(--edge-strong); border-radius: 50%; font-family: var(--mono); font-size: 9px; }
+.progress-steps li.active { color: var(--pink-deep); font-weight: 650; }
+.progress-steps li.active .step-dot, .progress-steps li.complete .step-dot { color: var(--color-on-primary); background: var(--color-primary); border-color: var(--color-primary); }
+.progress-steps li.complete { color: var(--ink); }
+.progress-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.progress-metrics > div { padding: 13px 14px; border: 1px solid var(--edge); border-radius: 11px; background: var(--paper-2); }
+.progress-metrics b { display: block; font-size: 23px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.progress-metrics span { display: block; margin-top: 3px; color: var(--grey); font-size: 10px; }
+.crawl-progress-track { height: 7px; overflow: hidden; margin-top: 13px; border-radius: 999px; background: var(--paper-2); }
+.crawl-progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--color-primary); transition: width .25s ease; }
+.progress-activity { margin-top: 20px; }
+.progress-events { margin-top: 8px; }
+.progress-events li { align-items: flex-start; gap: 10px; }
+.progress-events li > span:nth-child(2) { display: grid; gap: 2px; }
+.progress-events li > span:nth-child(2) b { color: var(--pink-deep); font-family: var(--mono); font-size: 9px; text-transform: uppercase; }
+.progress-events time { flex: none; color: var(--faint); font-family: var(--mono); font-size: 9px; }
+.progress-saved { margin-top: 14px; }
+.site-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 20px; border: 1px solid var(--edge); border-radius: 15px; background: var(--card); }
+.site-summary-copy h2 { margin: 4px 0 8px; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.045em; line-height: 1.1; }
+.site-summary-copy .fine { max-width: 58ch; margin: 0 0 9px; }
+.report-site-link { color: var(--pink-deep); font-size: 12px; overflow-wrap: anywhere; }
+.site-score { display: grid; justify-items: center; gap: 2px; }
+.site-score > span { color: var(--grey); font-size: 10px; }
+.coverage-card { margin-top: 14px; }
+.coverage-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.coverage-big { margin: 4px 0 0; font-size: 24px; font-weight: 650; letter-spacing: -.04em; }
+.coverage-big span { color: var(--grey); font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.coverage-percent { color: var(--pink-deep); font-family: var(--mono); font-size: 21px; }
+.coverage-stats { display: flex; flex-wrap: wrap; gap: 16px; margin: 11px 0; color: var(--grey); font-size: 11px; }
+.coverage-stats b { color: var(--ink); }
+.coverage-limit { margin-bottom: 0; }
+.crawl-pages { margin-top: 12px; border-top: 1px solid var(--edge); padding-top: 10px; }
+.crawl-pages summary, .finding-samples summary { cursor: pointer; color: var(--pink-deep); font-size: 12px; font-weight: 600; }
+.crawl-pages .builders { margin-top: 8px; }
+.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 22px 0 12px; }
+.section-heading .report-lede { margin: 3px 0 0; color: var(--grey); font-size: 13px; }
+.finding-count { flex: none; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 999px; color: var(--grey); font-family: var(--mono); font-size: 9px; }
+.finding-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.finding-title-row h4 { min-width: 0; }
+.finding-points { flex: none; color: var(--pink-deep); font-family: var(--mono); font-size: 10px; font-weight: 600; }
+.finding-prevalence { margin-top: 8px !important; font-size: 11px !important; }
+.finding-samples { margin-top: 8px; }
+.finding-samples ul { margin: 7px 0 0; padding-left: 17px; }
+.finding-samples li { margin: 5px 0; font-size: 11px; overflow-wrap: anywhere; }
+.finding-samples a { color: var(--pink-deep); }
+.site-plan { margin-top: 18px; }
+.ai-analysis { margin-top: 16px; padding: 17px; border: 1px solid var(--edge); border-radius: 13px; background: var(--paper-2); }
+.ai-analysis p { margin: 8px 0 0; color: var(--grey); font-size: 13px; line-height: 1.65; }
+.site-secondary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.site-secondary-grid .builder-card { margin: 0; min-width: 0; }
+.good-marks { margin: 12px 2px 0; }
+.result { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); column-gap: 18px; }
+.verdict-col { grid-column: 1; }
+.receipt-col { grid-column: 2; }
+@media (max-width: 960px) {
+  .result { grid-template-columns: 1fr; }
+  .verdict-col, .receipt-col { grid-column: 1; }
+}
+@media (max-width: 640px) {
+  .progress-steps { grid-template-columns: repeat(5, minmax(48px, 1fr)); overflow-x: auto; padding-bottom: 4px; }
+  .progress-steps li { display: grid; justify-items: start; gap: 5px; font-size: 9px; }
+  .progress-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .site-summary { grid-template-columns: minmax(0, 1fr); }
+  .site-score { grid-template-columns: auto 1fr; justify-content: start; justify-items: start; align-items: center; }
+  .site-score .gauge { transform: scale(.78); transform-origin: left center; margin-right: -24px; }
+  .site-secondary-grid { grid-template-columns: 1fr; }
+  .coverage-heading { align-items: flex-start; }
+}
