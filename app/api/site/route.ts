@@ -1,6 +1,6 @@
 import { Client } from '@upstash/qstash';
 import { NextRequest } from 'next/server';
-import { jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, clientIp, asString } from '@/lib/api';
+import { apiErrorResponse, jsonErr, jsonOk, normalizeUrl, rateLimit, readJsonStrict, clientIp, asString } from '@/lib/api';
 import { createSiteScan, failSiteScan, claimSiteScan, completeSiteScan, setQStashMessageId, updateSiteScanProgress } from '@/lib/site/store';
 import { runSiteScan } from '@/lib/site/runner';
 import { logSiteScanEvent } from '@/lib/site/log';
@@ -10,10 +10,10 @@ export const maxDuration = 30;
 export async function POST(req: NextRequest) {
   try {
     const rate = await rateLimit('site:' + clientIp(req), 20);
-    if (rate.unavailable) return jsonErr('Rate limiting service is temporarily unavailable.', 503);
-    if (!rate.allowed) return jsonErr('Too many scans right now. Try again in a minute.', 429);
+    if (rate.unavailable) return jsonErr('Scan service is temporarily unavailable. Please try again shortly.', 503, 'RATE_LIMIT_UNAVAILABLE');
+    if (!rate.allowed) return jsonErr('You have started too many scans. Please wait a minute and try again.', 429, 'RATE_LIMITED');
 
-    const body = await readJson(req);
+    const body = await readJsonStrict(req);
     const rawUrl = asString(body.url, 2048).trim();
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl) && !/^https?:\/\//i.test(rawUrl)) {
       return jsonErr('Only public HTTP(S) website URLs are supported.', 400);
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     const host = new URL(url).hostname.replace(/^www\./, '');
 
     if (!process.env.DATABASE_URL) {
-      return jsonErr('Persistent scan storage is not configured. Please try again later.', 503);
+      return jsonErr('Website scanning is temporarily unavailable. Please try again later.', 503, 'STORAGE_UNAVAILABLE');
     }
 
     const qstashToken = process.env.QSTASH_TOKEN;
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     const appBaseUrl = process.env.APP_BASE_URL;
     const production = process.env.VERCEL_ENV === 'production' || (!process.env.VERCEL_ENV && process.env.NODE_ENV === 'production');
     if (production && (!qstashToken || !qstashUrl || !appBaseUrl)) {
-      return jsonErr('Background scan processing is not configured. Please try again later.', 503);
+      return jsonErr('Website scanning is temporarily unavailable. Please try again later.', 503, 'QUEUE_UNAVAILABLE');
     }
 
     const scanId = await createSiteScan(url, host, body.include_text !== false);
@@ -65,9 +65,8 @@ export async function POST(req: NextRequest) {
         logSiteScanEvent('queued', scanId, { messageId: message.messageId });
         return jsonOk({ scanId, status: 'queued' as const }, 202);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Could not enqueue the scan.';
-        await failSiteScan(scanId, message, true);
-        return jsonErr('The scan could not be queued. Please try again.', 503);
+        await failSiteScan(scanId, 'The scan could not be queued. Please try again.', true);
+        return jsonErr('The scan could not be queued. Please try again.', 503, 'QUEUE_PUBLISH_FAILED');
       }
     }
 
@@ -85,12 +84,11 @@ export async function POST(req: NextRequest) {
       logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
       return jsonOk({ scanId, status: 'completed' as const, report: report.data });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Site scan failed.';
-      await failSiteScan(scanId, message, true, claim.lease_token);
+      await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', true, claim.lease_token);
       logSiteScanEvent('failed', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
-      return jsonErr(message, 422);
+      return jsonErr('The website scan could not be completed. Please try again.', 422, 'SCAN_FAILED');
     }
-  } catch {
-    return jsonErr('Could not start the website scan. Please try again.', 500);
+  } catch (error) {
+    return apiErrorResponse(error, 'Could not start the website scan. Please try again.');
   }
 }
