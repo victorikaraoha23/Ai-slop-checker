@@ -16,6 +16,7 @@ import type { CheckResult } from '@/lib/types';
 import type { Recommendation } from '@/lib/recommend';
 
 type Tab = 'site' | 'text' | 'doc' | 'shot';
+type Theme = 'light' | 'dark';
 type UiResult = CheckResult & { fix: string; plan: Recommendation[] };
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'site', label: 'Site URL' },
@@ -29,6 +30,7 @@ const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
 export default function HomePage() {
   const [tab, setTab] = useState<Tab>('site');
+  const [theme, setTheme] = useState<Theme>('light');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [log, setLog] = useState<{ label: string; hit: boolean }[]>([]);
@@ -43,6 +45,19 @@ export default function HomePage() {
   useEffect(() => {
     if (canvasRef.current) return drawBlobField(canvasRef.current);
   }, []);
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem('slopcheck:theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      setTheme(savedTheme);
+    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      setTheme('dark');
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem('slopcheck:theme', theme);
+  }, [theme]);
+
   useEffect(() => {
     try {
       const savedScanId = window.sessionStorage.getItem(SITE_SCAN_STORAGE_KEY);
@@ -300,7 +315,7 @@ export default function HomePage() {
     <div className="wrap">
       <header className="top">
         <span className="mark">AI <span className="slash">/</span> Slop Checker <span className="live"><i />AUDIT ENGINE</span></span>
-        <span className="tag">A forensic lab for machine-made content</span>
+        <div className="top-actions"><span className="tag">A forensic lab for machine-made content</span><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} aria-label="Toggle color theme" aria-pressed={theme === 'dark'}>{theme === 'light' ? 'Dark mode' : 'Light mode'}</button></div>
       </header>
       <div className="ticker" aria-hidden="true">
         <span>WEBSITE QUALITY · SEARCH VISIBILITY · CONTENT CLARITY · DESIGN SIGNALS · TECHNICAL STRUCTURE ·&nbsp;</span>
