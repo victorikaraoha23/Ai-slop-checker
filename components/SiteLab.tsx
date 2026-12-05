@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { Gauge, ImprovementPlan } from './Forensics';
 import type { Recommendation } from '@/lib/recommend';
 import type { Finding, GoodMark } from '@/lib/types';
