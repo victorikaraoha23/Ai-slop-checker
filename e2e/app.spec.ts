@@ -159,7 +159,9 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(/2 of 3 discovered pages scanned/)).toBeVisible();
     await expect(page.getByText(/JavaScript rendering: 1 page rendered/)).toBeVisible();
-    await expect(page.locator('.report .ev h4')).toContainText('2/2 pages');
+    await expect(page.locator('.site-findings .ev h4')).toContainText('Unfinished placeholder content');
+    await expect(page.locator('.finding-prevalence')).toContainText('2 of 2 scanned pages affected');
+    await page.locator('.crawl-pages summary').click();
     await expect(page.getByText('https://example.com/about', { exact: true })).toBeVisible();
     await expect(page.getByText(/remaining pages were not audited/)).toBeVisible();
     expect(statusPolls).toBe(3);
