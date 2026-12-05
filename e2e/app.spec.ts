@@ -3,9 +3,9 @@ import { test, expect } from '@playwright/test';
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
 test.describe('slopcheck forensic lab', () => {
-  test('homepage renders all 4 tabs + instrument', async ({ page }) => {
+  test('homepage renders the website audit workflow and secondary tools', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /AI slop/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Find what’s holding your website back/ })).toBeVisible();
     for (const tab of ['Site URL', 'AI Text', 'Document', 'Screenshot']) {
       await expect(page.getByRole('tab', { name: tab })).toBeVisible();
     }
@@ -154,8 +154,8 @@ test.describe('slopcheck forensic lab', () => {
     });
     await page.goto('/');
     await page.getByRole('tab', { name: 'Site URL' }).click();
-    await page.getByPlaceholder('yourwebsite.com').fill('https://example.com');
-    await page.getByRole('button', { name: /Scan site/ }).click();
+    await page.getByPlaceholder('https://yourwebsite.com').fill('https://example.com');
+    await page.getByRole('button', { name: 'Start audit' }).click();
     await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(/2 of 3 discovered pages scanned/)).toBeVisible();
     await expect(page.getByText(/JavaScript rendering: 1 page rendered/)).toBeVisible();
@@ -213,8 +213,9 @@ test.describe('slopcheck forensic lab', () => {
 
   test('Site tab: invalid URL shows error, private blocked', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: /Scan site/ }).click();
-    await expect(page.locator('.err').first()).toContainText(/URL/);
+    await page.getByPlaceholder('https://yourwebsite.com').fill('not-a-url');
+    await page.getByRole('button', { name: 'Start audit' }).click();
+    await expect(page.locator('.err').first()).toContainText(/URL|valid|invalid/i);
   });
 
   test('Share button generates a slop receipt PNG', async ({ page }) => {
