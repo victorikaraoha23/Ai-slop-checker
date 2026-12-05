@@ -174,13 +174,14 @@ export default function HomePage() {
         throw new Error(typeof state.error === 'string' && state.error ? state.error : 'The website scan failed. Please try again.');
       }
       const progress = liveCounts;
-      const progressLabel = state.stage === 'crawling'
+      const currentStage = typeof state.stage === 'string' ? state.stage : 'queued';
+      const progressLabel = currentStage === 'crawling'
         ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
-        : state.stage === 'rendering' ? 'rendering JavaScript page content'
-        : state.stage === 'analyzing' ? 'analyzing page evidence'
-        : state.stage === 'reporting' ? 'building final report'
-        : state.stage === 'retrying' ? 'retrying scan worker'
-        : 'scan ' + (state.stage ?? 'queued');
+        : currentStage === 'rendering' ? 'rendering JavaScript page content'
+        : currentStage === 'analyzing' ? 'analyzing page evidence'
+        : currentStage === 'reporting' ? 'building final report'
+        : currentStage === 'retrying' ? 'retrying scan worker'
+        : 'scan ' + currentStage;
       if (progressLabel !== lastProgress) {
         trace(progressLabel, false);
         lastProgress = progressLabel;
