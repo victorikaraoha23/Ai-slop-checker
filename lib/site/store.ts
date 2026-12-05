@@ -94,26 +94,47 @@ export async function updateSiteScanProgress(
   crawl?: Pick<CrawlResult, 'discovered' | 'scanned' | 'failed' | 'skipped' | 'coverage' | 'complete' | 'robotsTxt'>,
 ): Promise<void> {
   const sql = getSiteDatabase();
-  const metadata = crawl
-    ? { discovered: crawl.discovered, scanned: crawl.scanned, failed: crawl.failed, skipped: crawl.skipped, coverage: crawl.coverage }
-    : {};
+  if (crawl) {
+    const metadata = {
+      discovered: crawl.discovered, scanned: crawl.scanned, failed: crawl.failed,
+      skipped: crawl.skipped, coverage: crawl.coverage,
+    };
+    await sql`
+      WITH updated AS (
+        UPDATE site_scans
+        SET stage = ${stage},
+            discovered = ${crawl.discovered}, scanned = ${crawl.scanned},
+            failed = ${crawl.failed}, skipped = ${crawl.skipped},
+            coverage = ${crawl.coverage}, crawl_complete = ${crawl.complete},
+            robots_status = ${crawl.robotsTxt},
+            lease_expires_at = now() + interval '35 seconds',
+            updated_at = now()
+        WHERE id = ${scanId}::uuid
+          AND status = 'running'
+          AND lease_token = ${leaseToken}::uuid
+          AND lease_expires_at > now()
+        RETURNING id
+      )
+      INSERT INTO site_scan_events (scan_id, stage, message, metadata)
+      SELECT id, ${stage}, ${message}, ${JSON.stringify(metadata)}::jsonb
+      FROM updated
+    `;
+    return;
+  }
   await sql`
     WITH updated AS (
       UPDATE site_scans
       SET stage = ${stage},
-          ${crawl ? sql`discovered = ${crawl.discovered}, scanned = ${crawl.scanned},
-                       failed = ${crawl.failed}, skipped = ${crawl.skipped},
-                       coverage = ${crawl.coverage}, crawl_complete = ${crawl.complete},
-                       robots_status = ${crawl.robotsTxt},` : sql``}
           lease_expires_at = now() + interval '35 seconds',
           updated_at = now()
       WHERE id = ${scanId}::uuid
         AND status = 'running'
         AND lease_token = ${leaseToken}::uuid
+        AND lease_expires_at > now()
       RETURNING id
     )
-    INSERT INTO site_scan_events (scan_id, stage, message, metadata)
-    SELECT id, ${stage}, ${message}, ${JSON.stringify(metadata)}::jsonb
+    INSERT INTO site_scan_events (scan_id, stage, message)
+    SELECT id, ${stage}, ${message}
     FROM updated
   `;
 }
