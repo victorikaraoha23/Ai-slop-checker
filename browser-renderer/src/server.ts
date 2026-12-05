@@ -164,7 +164,6 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
       // Use a conservative character-based estimate in the page realm. The page
       // can replace browser globals, so exact UTF-8 validation is performed in Node
       // after serialization with Buffer.byteLength.
-      const estimateBytes = (value: string) => value.length * 6;
       let estimatedBytes = 0;
       let visitedNodes = 0;
       const walker = document.createTreeWalker(root, 0xffffffff);
@@ -175,12 +174,12 @@ async function renderWithBrowser(input: ReturnType<typeof validateRenderInput>, 
         }
         if (node.nodeType === 1) {
           const element = node as Element;
-          estimatedBytes += 128 + estimateBytes(element.tagName);
+          estimatedBytes += 128 + element.tagName.length * 6;
           for (const attribute of Array.from(element.attributes)) {
-            estimatedBytes += 16 + estimateBytes(attribute.name) + estimateBytes(attribute.value);
+            estimatedBytes += 16 + attribute.name.length * 6 + attribute.value.length * 6;
           }
         } else if (node.nodeValue) {
-          estimatedBytes += 16 + estimateBytes(node.nodeValue);
+          estimatedBytes += 16 + node.nodeValue.length * 6;
         }
         if (estimatedBytes > limit) {
           return { ok: false as const, reason: 'estimated-size-limit', estimatedBytes, visitedNodes };
