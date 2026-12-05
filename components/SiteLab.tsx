@@ -1,5 +1,4 @@
 'use client';
-import { useState } from 'react';
 import { Gauge, ImprovementPlan } from './Forensics';
 import type { Recommendation } from '@/lib/recommend';
 import type { Finding, GoodMark } from '@/lib/types';
@@ -30,7 +29,23 @@ interface CrawlSummary {
   rendering?: { enabled: boolean; attempted: number; rendered: number; failed: number; skipped: number };
   pages: CrawlPage[];
 }
-interface SiteReport {
+interface ScanEvent {
+  stage: string;
+  message: string;
+  created_at: string;
+}
+export interface SiteScanProgress {
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  stage: string;
+  discovered: number;
+  scanned: number;
+  failed: number;
+  skipped: number;
+  coverage: number;
+  events: ScanEvent[];
+  createdAt?: string;
+}
+interface SiteReportData {
   host: string;
   url?: string;
   checkedAt?: string;
@@ -40,6 +55,97 @@ interface SiteReport {
   text: { score: number; verdict: string; confidence: string } | null;
   aiAnalysis?: string | null;
   plan?: Recommendation[];
+}
+
+const STAGES = [
+  { id: 'queued', label: 'Queued' },
+  { id: 'crawling', label: 'Crawling' },
+  { id: 'rendering', label: 'Rendering' },
+  { id: 'analyzing', label: 'Analysis' },
+  { id: 'reporting', label: 'Report' },
+] as const;
+
+function stageLabel(stage: string): string {
+  const labels: Record<string, string> = {
+    queued: 'Waiting for a worker',
+    crawling: 'Discovering and auditing pages',
+    rendering: 'Rendering JavaScript-driven content',
+    analyzing: 'Analyzing page evidence',
+    reporting: 'Preparing your report',
+    retrying: 'Recovering the scan worker',
+  };
+  return labels[stage] ?? 'Preparing your audit';
+}
+
+export function SiteScanProgressPanel({ progress, saved }: { progress: SiteScanProgress | null; saved: boolean }) {
+  const stage = progress?.stage ?? 'queued';
+  const stageIndex = STAGES.findIndex((item) => item.id === stage);
+  const events = progress?.events.slice(-5) ?? [];
+  const started = progress?.createdAt ? new Date(progress.createdAt) : null;
+  const startedLabel = started && !Number.isNaN(started.getTime())
+    ? started.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  return (
+    <section className="scan-progress" aria-live="polite" aria-label="Website audit progress">
+      <div className="progress-topline">
+        <span className="progress-pulse" aria-hidden="true" />
+        <span className="progress-kicker">LIVE WEBSITE AUDIT</span>
+        <span className="progress-status">{progress?.status === 'queued' ? 'QUEUED' : 'IN PROGRESS'}</span>
+      </div>
+      <div className="progress-heading">
+        <div>
+          <p className="report-h">Current stage</p>
+          <h2>{stageLabel(stage)}</h2>
+          <p className="fine">
+            {progress?.status === 'queued'
+              ? 'Your audit is in the queue. We’ll begin as soon as a worker is available.'
+              : 'We’re collecting evidence from the pages we can safely access. This can take several minutes.'}
+          </p>
+        </div>
+      </div>
+      <ol className="progress-steps" aria-label="Audit stages">
+        {STAGES.map((item, index) => {
+          const active = item.id === stage;
+          const complete = stageIndex > index || stage === 'retrying';
+          return (
+            <li key={item.id} className={active ? 'active' : complete ? 'complete' : ''} aria-current={active ? 'step' : undefined}>
+              <span className="step-dot" aria-hidden="true">{complete ? '✓' : index + 1}</span>
+              <span>{item.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="progress-metrics">
+        <div><b>{progress?.discovered ?? '—'}</b><span>Discovered</span></div>
+        <div><b>{progress?.scanned ?? '—'}</b><span>Scanned</span></div>
+        <div><b>{progress ? progress.failed + progress.skipped : '—'}</b><span>Failed / skipped</span></div>
+        <div><b>{progress && progress.discovered > 0 ? progress.coverage + '%' : '—'}</b><span>Crawl coverage</span></div>
+      </div>
+      {progress && progress.discovered > 0 ? (
+        <div className="crawl-progress-track" role="progressbar" aria-label="Discovered-page crawl coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.coverage}>
+          <span style={{ width: progress.coverage + '%' }} />
+        </div>
+      ) : null}
+      {events.length ? (
+        <div className="progress-activity">
+          <h3 className="report-h">Recent activity</h3>
+          <ol className="progress-events">
+            {events.map((event, index) => (
+              <li key={event.created_at + event.stage + index}>
+                <span className="progress-marker" aria-hidden="true" />
+                <span><b>{event.stage}</b>{event.message}</span>
+                <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+      <p className="fine progress-saved">
+        {saved ? 'Your scan ID is saved in this browser tab. You can resume tracking if you leave and return.' : startedLabel ? 'Audit accepted at ' + startedLabel + '.' : 'Progress updates are based on actual crawler events, not an estimated percentage.'}
+      </p>
+    </section>
+  );
 }
 
 export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck: (url: string) => void; onResume: () => void; resumeAvailable: boolean; busy: boolean }) {
@@ -65,79 +171,112 @@ export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck:
   );
 }
 
-export function SiteReport({ report }: { report: SiteReport }) {
+export function SiteReport({ report }: { report: SiteReportData }) {
+  const findings = report.design.findings.slice(0, 8);
+  const crawl = report.crawl;
   return (
     <div className="lab-out">
-      <div className="builder-card">
-        <h3 className="report-h">Builder fingerprints</h3>
-        <p className="builder-verdict">{report.site.verdict}</p>
-        {report.site.builders.length ? (
-          <ul className="builders">
-            {report.site.builders.map((b) => (
-              <li key={b.builder}>
-                <b>{b.builder}</b><em>{b.confidence}</em>
-                <span>{b.evidence.join(' · ') || 'header marker'}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-      {report.crawl ? (
-        <section className="builder-card" aria-label="Whole-site crawl coverage">
-          <h3 className="report-h">Whole-site coverage</h3>
-          <p className="builder-verdict">
-            {report.crawl.scanned} of {report.crawl.discovered} discovered pages scanned · {report.crawl.coverage}% coverage
-          </p>
+      <section className="site-summary" aria-label="Audit summary">
+        <div className="site-summary-copy">
+          <p className="report-h">AUDIT SUMMARY · {report.host}</p>
+          <h2>{report.design.score <= 20 ? 'A relatively clean result.' : report.design.score <= 45 ? 'Some issues need attention.' : report.design.score <= 70 ? 'Several areas need work.' : 'Significant quality issues found.'}</h2>
+          <p className="fine">This score reflects observable website issues found in the pages scanned. It is not an authorship verdict or a measure of search ranking.</p>
+          {report.url ? <a className="report-site-link" href={report.url} target="_blank" rel="noreferrer">{report.url}</a> : null}
+        </div>
+        <div className="site-score">
+          <Gauge score={report.design.score} />
+          <span>Observable issues</span>
+        </div>
+      </section>
+
+      {crawl ? (
+        <section className="builder-card coverage-card" aria-label="Whole-site crawl coverage">
+          <div className="coverage-heading">
+            <div><h3 className="report-h">Crawl coverage</h3><p className="coverage-big">{crawl.scanned} <span>of {crawl.discovered} discovered pages</span></p></div>
+            <b className="coverage-percent">{crawl.coverage}%</b>
+          </div>
+          <div className="crawl-progress-track" role="progressbar" aria-label="Crawl coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={crawl.coverage}>
+            <span style={{ width: crawl.coverage + '%' }} />
+          </div>
+          <div className="coverage-stats">
+            <span><b>{crawl.failed}</b> failed</span><span><b>{crawl.skipped}</b> skipped</span><span><b>{crawl.pages.length}</b> page records</span>
+          </div>
           <p className="fine">
-            {report.crawl.failed} failed · {report.crawl.skipped} skipped · robots.txt {report.crawl.robotsTxt}.
-            {' '}{report.crawl.rendering
-              ? report.crawl.rendering.enabled
-                ? 'JavaScript rendering: ' + report.crawl.rendering.rendered + ' ' +
-                  (report.crawl.rendering.rendered === 1 ? 'page' : 'pages') + ' rendered' +
-                  (report.crawl.rendering.failed ? ' · ' + report.crawl.rendering.failed + ' render attempts failed' : '') + '.'
-                : 'Isolated browser renderer is not configured; this scan used static HTML only.'
-              : 'JavaScript rendering details were not recorded for this earlier scan.'}
-            {' '}{report.crawl.complete
-              ? 'The discovered crawl queue was completed.'
-              : 'The scan stopped at its page or time budget; remaining pages were not audited.'}
+            {crawl.complete ? 'The discovered crawl queue was completed.' : 'The scan reached its page or time budget; undiscovered and unscanned pages were not audited.'}
+            {' '}robots.txt: {crawl.robotsTxt}.
+            {' '}{crawl.rendering
+              ? crawl.rendering.enabled
+                ? 'JavaScript rendering: ' + crawl.rendering.rendered + ' rendered, ' + crawl.rendering.failed + ' failed, ' + crawl.rendering.skipped + ' skipped.'
+                : 'JavaScript rendering was unavailable; this scan used static HTML.'
+              : 'Rendering details were not recorded for this earlier scan.'}
           </p>
-          <ul className="builders">
-            {report.crawl.pages.map((page) => (
-              <li key={page.url}>
-                <b>{page.title || new URL(page.url).pathname || '/'}</b>
-                <em>{page.rendered ? 'rendered' : page.status}</em>
-                <span>{page.url}{page.error ? ' · ' + page.error : ''}{page.renderError ? ' · render: ' + page.renderError : ''}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="fine">Rendering is limited to JavaScript-shell pages and blocks third-party network requests; external embeds and API-driven content may therefore remain unavailable.</p>
+          <details className="crawl-pages">
+            <summary>Page-by-page results ({crawl.pages.length})</summary>
+            <ul className="builders">
+              {crawl.pages.map((page) => (
+                <li key={page.url}>
+                  <b>{page.title || page.url}</b>
+                  <em>{page.rendered ? 'rendered' : page.status}</em>
+                  <span>{page.url}{page.error ? ' · ' + page.error : ''}{page.renderError ? ' · render: ' + page.renderError : ''}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <p className="fine coverage-limit">Audit limits: up to {crawl.limits.maxPages} pages, depth {crawl.limits.maxDepth}, {crawl.limits.concurrency} concurrent requests. Results represent the pages discovered and scanned within these limits.</p>
         </section>
       ) : null}
-      <div className="lab-verdict">
-        <Gauge score={report.design.score} />
-        <div>
-          <h2 className="verdict-sm">Observable issues: {report.design.score}/100</h2>
-          {report.text ? (
-            <p className="fine">Experimental writing-style signals: {report.text.verdict} ({report.text.score}/100, {report.text.confidence} confidence)</p>
-          ) : <p className="fine">Not enough on-page copy for the experimental writing-style review.</p>}
+
+      <section className="site-findings" aria-label="Priority findings">
+        <div className="section-heading">
+          <div><h3 className="report-h">What needs attention</h3><p className="report-lede">{findings.length ? 'The most important observable issues found in this audit.' : 'No scored issues were detected in the pages that were scanned.'}</p></div>
+          <span className="finding-count">{report.design.findings.length} findings</span>
         </div>
-      </div>
+        {findings.length ? (
+          <ol className="ev">
+            {findings.map((finding) => (
+              <li key={finding.id}>
+                <div className="finding-title-row">
+                  <h4>{finding.title}</h4>
+                  <span className="finding-points">{finding.points > 0 ? '+' + finding.points : 'INFO'}</span>
+                </div>
+                <p>{finding.note}</p>
+                <p className="finding-prevalence">{finding.affectedPages} of {crawl?.scanned ?? 1} scanned pages affected</p>
+                {finding.sampleUrls.length ? <details className="finding-samples"><summary>View evidence locations ({finding.sampleUrls.length})</summary><ul>{finding.sampleUrls.map((url) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></li>)}</ul></details> : null}
+              </li>
+            ))}
+          </ol>
+        ) : <p className="fine">No design or content fingerprints were found in the available evidence.</p>}
+      </section>
+
+      {report.plan?.length ? <section className="site-plan"><ImprovementPlan plan={report.plan} /></section> : null}
+
       {report.aiAnalysis ? (
         <section className="ai-analysis" aria-label="AI analysis">
-          <h3 className="report-h">AI analysis</h3>
+          <h3 className="report-h">Auditor’s interpretation</h3>
           {report.aiAnalysis.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
         </section>
       ) : null}
-      {report.design.findings.length ? (
-        <ol className="ev">{report.design.findings.slice(0, 8).map((f) => (
-          <li key={f.id}>
-            <h4>{f.title} {f.points > 0 ? '+' + f.points : '· INFO'} · {f.affectedPages}/{report.crawl?.scanned ?? 1} pages</h4>
-            <p>{f.note}</p>
-            {f.sampleUrls.length ? <p className="fine">Examples: {f.sampleUrls.join(' · ')}</p> : null}
-          </li>
-        ))}</ol>
-      ) : <p className="fine">No design fingerprints. Suspiciously tasteful.</p>}
-      {report.plan ? <ImprovementPlan plan={report.plan} /> : null}
+
+      <div className="site-secondary-grid">
+        <section className="builder-card">
+          <h3 className="report-h">Builder fingerprints</h3>
+          <p className="builder-verdict">{report.site.verdict}</p>
+          {report.site.builders.length ? (
+            <ul className="builders">
+              {report.site.builders.map((builder) => (
+                <li key={builder.builder}><b>{builder.builder}</b><em>{builder.confidence}</em><span>{builder.evidence.join(' · ') || 'Header marker'}</span></li>
+              ))}
+            </ul>
+          ) : <p className="fine">No known builder markers were detected. This is not proof that the site is custom-built.</p>}
+        </section>
+        <section className="builder-card text-signal-card">
+          <h3 className="report-h">Experimental writing-style signals</h3>
+          {report.text ? (
+            <><p className="builder-verdict">{report.text.verdict}</p><p className="fine">{report.text.score}/100 · {report.text.confidence} confidence. These heuristic signals are not an AI detector and cannot establish authorship.</p></>
+          ) : <p className="fine">Not enough on-page copy was available for this experimental review.</p>}
+        </section>
+      </div>
+      {report.design.goodMarks.length ? <p className="fine good-marks">{report.design.goodMarks.length} positive quality signals were also detected.</p> : null}
     </div>
   );
 }
