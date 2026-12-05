@@ -152,8 +152,8 @@ export default function HomePage() {
       const state = rawState as Record<string, unknown>;
       const liveCounts = state.progress && typeof state.progress === 'object' ? state.progress as Record<string, unknown> : {};
       setScanProgress({
-        status: state.status,
-        stage: state.stage ?? state.status,
+        status: state.status === 'queued' || state.status === 'running' || state.status === 'completed' || state.status === 'failed' ? state.status : 'running',
+        stage: typeof state.stage === 'string' ? state.stage : typeof state.status === 'string' ? state.status : 'running',
         discovered: Number(liveCounts.discovered ?? 0),
         scanned: Number(liveCounts.scanned ?? 0),
         failed: Number(liveCounts.failed ?? 0),
