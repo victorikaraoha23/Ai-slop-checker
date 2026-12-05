@@ -248,7 +248,7 @@ test.describe('slopcheck forensic lab', () => {
   test('responsive: mobile layout stacks', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /AI slop/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Find what’s holding your website back/ })).toBeVisible();
     await expect(page.locator('.specimen')).toBeVisible();
   });
 });
