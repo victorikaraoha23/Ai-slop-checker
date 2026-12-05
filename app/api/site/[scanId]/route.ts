@@ -33,7 +33,7 @@ export async function GET(
         complete: scan.crawl_complete,
       },
       report: scan.report ?? null,
-      error: scan.error_message ?? null,
+      error: scan.status === 'failed' ? 'The website scan could not be completed. Please try again.' : null,
       events,
       createdAt: scan.created_at,
       updatedAt: scan.updated_at,
