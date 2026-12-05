@@ -78,15 +78,15 @@ export async function POST(req: NextRequest) {
     try {
       const { report, crawl } = await runSiteScan(
         url,
-        (stage, message, progress) => updateSiteScanProgress(scanId, stage, message, progress),
+        (stage, message, progress) => updateSiteScanProgress(scanId, claim.lease_token, stage, message, progress),
         claim.include_text,
       );
-      await completeSiteScan(scanId, report, crawl);
+      await completeSiteScan(scanId, claim.lease_token, report, crawl);
       logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
       return jsonOk({ scanId, status: 'completed' as const, report: report.data });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Site scan failed.';
-      await failSiteScan(scanId, message, true);
+      await failSiteScan(scanId, message, true, claim.lease_token);
       logSiteScanEvent('failed', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
       return jsonErr(message, 422);
     }
