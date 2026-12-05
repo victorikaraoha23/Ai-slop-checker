@@ -186,3 +186,46 @@
   .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seg button { padding: 10px 8px; }
 }
+
+
+/* Honest, event-driven scan progress — no synthetic percentage. */
+.scan-progress {
+  margin: 0 0 34px; padding: 22px 24px;
+  border: 1px solid var(--edge); border-radius: 16px;
+  background: var(--card); box-shadow: var(--shadow-card);
+}
+.progress-heading { display: flex; align-items: flex-start; gap: 14px; }
+.progress-heading h2 { margin: 2px 0 5px; font-size: clamp(20px, 2.5vw, 27px); letter-spacing: -.035em; }
+.progress-heading .report-h { margin-bottom: 4px; color: var(--pink-deep); }
+.progress-heading .fine { margin: 0; }
+.progress-pulse {
+  flex: none; width: 11px; height: 11px; margin-top: 8px;
+  border-radius: 50%; background: var(--pink);
+  box-shadow: 0 0 0 5px var(--pink-wash);
+  animation: progress-pulse 1.8s ease-in-out infinite;
+}
+@keyframes progress-pulse { 50% { box-shadow: 0 0 0 9px transparent; opacity: .7; } }
+.progress-events {
+  display: grid; gap: 0; list-style: none; margin: 20px 0 0; padding: 0;
+  border-top: 1px solid var(--edge);
+}
+.progress-events li {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 11px 0; border-bottom: 1px solid var(--edge);
+  color: var(--grey); font-size: 13px;
+}
+.progress-events li > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.progress-events b {
+  flex: none; font-family: var(--mono); font-size: 9px; font-weight: 500;
+  letter-spacing: .05em; color: var(--faint);
+}
+.progress-events li.hit { color: var(--ink); }
+.progress-events li.hit b { color: var(--pink-deep); }
+.progress-marker { flex: none; width: 7px; height: 7px; border: 1px solid var(--edge-strong); border-radius: 50%; }
+.progress-events li.hit .progress-marker { background: var(--pink); border-color: var(--pink); }
+.progress-saved { margin: 13px 0 0; }
+@media (max-width: 640px) {
+  .scan-progress { padding: 18px 16px; }
+  .progress-events li { align-items: flex-start; }
+  .progress-events b { font-size: 8px; padding-top: 2px; }
+}
