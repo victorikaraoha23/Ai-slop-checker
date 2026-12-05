@@ -164,7 +164,7 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.locator('.site-findings .ev h4')).toContainText('Unfinished placeholder content');
     await expect(page.locator('.finding-prevalence')).toContainText('2 of 2 scanned pages affected');
     await page.locator('.crawl-pages summary').click();
-    await expect(page.getByText('https://example.com/about', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Whole-site crawl coverage' }).getByText('https://example.com/about', { exact: true })).toBeVisible();
     await expect(page.getByText(/unscanned pages were not audited/)).toBeVisible();
     expect(statusPolls).toBe(3);
   });
@@ -210,7 +210,7 @@ test.describe('slopcheck forensic lab', () => {
     await page.getByRole('tab', { name: 'Site URL' }).click();
     await expect(page.getByRole('button', { name: 'Resume scan' })).toBeVisible();
     await page.getByRole('button', { name: 'Resume scan' }).click();
-    await expect(page.getByRole('heading', { name: 'Whole-site coverage' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Crawl coverage' })).toBeVisible({ timeout: 10000 });
     expect(createRequests).toBe(0);
     await expect(page.locator('footer')).toContainText(/stored for up to 30 days/);
   });
