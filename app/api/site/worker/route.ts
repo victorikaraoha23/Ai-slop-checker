@@ -55,7 +55,6 @@ export async function POST(req: NextRequest) {
     logSiteScanEvent('completed', scanId, { durationMs: Date.now() - startedAt, scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
     return NextResponse.json({ ok: true, status: 'completed' });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Background scan failed.';
     if (scanId) logSiteScanEvent('worker_error', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
     if (scanId && leaseToken) {
       try {
