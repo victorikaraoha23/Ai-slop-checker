@@ -125,15 +125,15 @@ export default function HomePage() {
         throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
       }
       const state = statusData.data;
-      const progress = state.progress ?? {};
+      const liveCounts = state.progress ?? {};
       setScanProgress({
         status: state.status,
         stage: state.stage ?? state.status,
-        discovered: Number(progress.discovered ?? 0),
-        scanned: Number(progress.scanned ?? 0),
-        failed: Number(progress.failed ?? 0),
-        skipped: Number(progress.skipped ?? 0),
-        coverage: Number(progress.coverage ?? 0),
+        discovered: Number(liveCounts.discovered ?? 0),
+        scanned: Number(liveCounts.scanned ?? 0),
+        failed: Number(liveCounts.failed ?? 0),
+        skipped: Number(liveCounts.skipped ?? 0),
+        coverage: Number(liveCounts.coverage ?? 0),
         events: Array.isArray(state.events) ? [...state.events].reverse().filter((event: { stage?: unknown; message?: unknown; created_at?: unknown }) =>
           typeof event.stage === 'string' && typeof event.message === 'string' && typeof event.created_at === 'string'
         ) : [],
