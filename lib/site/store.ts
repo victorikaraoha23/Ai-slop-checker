@@ -180,6 +180,7 @@ export async function completeSiteScan(
       WHERE id = ${scanId}::uuid
         AND status = 'running'
         AND lease_token = ${leaseToken}::uuid
+        AND lease_expires_at > now()
       RETURNING id
     )
     INSERT INTO site_scan_pages (
@@ -230,6 +231,7 @@ export async function failSiteScan(
         WHERE id = ${scanId}::uuid
           AND status = 'running'
           AND lease_token = ${leaseToken}::uuid
+          AND lease_expires_at > now()
         RETURNING id
       )
       INSERT INTO site_scan_events (scan_id, stage, message)
