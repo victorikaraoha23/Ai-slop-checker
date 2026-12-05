@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       await completeSiteScan(scanId, claim.lease_token, report, crawl);
       logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
       return jsonOk({ scanId, status: 'completed' as const, report: report.data });
-    } catch (error) {
+    } catch {
       await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', true, claim.lease_token);
       logSiteScanEvent('failed', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
       return jsonErr('The website scan could not be completed. Please try again.', 422, 'SCAN_FAILED');
