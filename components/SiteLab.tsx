@@ -60,7 +60,7 @@ interface SiteReportData {
 const STAGES = [
   { id: 'queued', label: 'Queued' },
   { id: 'crawling', label: 'Crawling' },
-  { id: 'rendering', label: 'Rendering' },
+  { id: 'rendering', label: 'JS render · optional' },
   { id: 'analyzing', label: 'Analysis' },
   { id: 'reporting', label: 'Report' },
 ] as const;
