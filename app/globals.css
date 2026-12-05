@@ -238,3 +238,30 @@ footer span:last-child { max-width: 66ch; text-align: right; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+.top-actions { display: flex; align-items: center; gap: 16px; }
+.theme-toggle {
+  min-height: 34px; padding: 0 12px; border: 1px solid var(--edge);
+  border-radius: 9px; background: var(--card); color: var(--ink);
+  font-size: 11px; font-weight: 600; transition: border-color .18s ease, background .18s ease;
+}
+.theme-toggle:hover { border-color: var(--pink); background: var(--paper-2); }
+[data-theme="dark"] .stat,
+[data-theme="dark"] .specimen,
+[data-theme="dark"] .log,
+[data-theme="dark"] .scan-progress,
+[data-theme="dark"] .verdict-col,
+[data-theme="dark"] .report,
+[data-theme="dark"] .receipt,
+[data-theme="dark"] .builder-card,
+[data-theme="dark"] .ev li,
+[data-theme="dark"] .roasts li,
+[data-theme="dark"] .audit-input-row .field input {
+  background-color: var(--card);
+}
+@media (max-width: 640px) {
+  .top-actions { gap: 8px; }
+  .top-actions .tag { display: none; }
+  .theme-toggle { min-height: 32px; padding-inline: 9px; }
+}
