@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Invalid scan identifier.' }, { status: 400 });
   }
   try {
-    await failSiteScan(scanId, 'Background scan delivery attempts were exhausted.', true);
+    await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', true);
     logSiteScanEvent('delivery_exhausted', scanId);
     return NextResponse.json({ ok: true, status: 'failed' });
   } catch {
