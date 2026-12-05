@@ -106,8 +106,8 @@ export function SiteScanProgressPanel({ progress, saved }: { progress: SiteScanP
       </div>
       <ol className="progress-steps" aria-label="Audit stages">
         {STAGES.map((item, index) => {
-          const active = item.id === stage;
-          const complete = stageIndex > index || stage === 'retrying';
+          const active = item.id === stage || (stage === 'retrying' && item.id === 'crawling');
+          const complete = stageIndex > index;
           return (
             <li key={item.id} className={active ? 'active' : complete ? 'complete' : ''} aria-current={active ? 'step' : undefined}>
               <span className="step-dot" aria-hidden="true">{complete ? '✓' : index + 1}</span>
