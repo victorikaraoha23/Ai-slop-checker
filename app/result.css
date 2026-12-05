@@ -63,3 +63,45 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 24px
   .report, .receipt-col { margin-top: 28px; }
 }
 
+
+
+/* Report hierarchy: summary first, audit receipt second, evidence third. */
+.result {
+  column-gap: 18px; row-gap: 18px; padding: 28px 0 88px;
+}
+.verdict-col, .receipt-col, .report { min-width: 0; }
+.verdict-col {
+  padding: 22px; border: 1px solid var(--edge); border-radius: 16px;
+  background: var(--card); box-shadow: var(--shadow-soft);
+}
+.receipt-col { align-self: start; }
+.report {
+  padding: 22px; border: 1px solid var(--edge); border-radius: 16px;
+  background: var(--card); box-shadow: var(--shadow-soft);
+}
+.stamp { border-width: 1px; border-radius: 999px; transform: none; padding: 7px 12px; font-size: 10px; }
+.verdict { font-weight: 650; letter-spacing: -.045em; line-height: 1.05; }
+.critic { font-size: 15px; line-height: 1.65; }
+.receipt {
+  border: 1px solid var(--edge); border-radius: 14px; padding: 16px;
+  background: var(--paper-2); box-shadow: none;
+}
+.builder-card {
+  border: 1px solid var(--edge); border-radius: 14px; background: var(--paper-2);
+  padding: 16px; margin-bottom: 14px; box-shadow: none;
+}
+.ev { gap: 10px; }
+.ev li { border: 1px solid var(--edge); border-radius: 12px; background: var(--paper); padding: 14px 14px 14px 44px; }
+.ev li::before { left: 13px; top: 15px; }
+.roasts li { border: 1px solid var(--edge); border-radius: 12px; background: var(--paper); }
+.fix { border-radius: 12px; background: var(--ink); }
+.report-h { letter-spacing: .08em; }
+@media (max-width: 960px) {
+  .result { row-gap: 14px; padding-top: 18px; }
+  .verdict-col, .receipt-col, .report { grid-column: 1 / -1; }
+  .receipt-col, .report { margin-top: 0; }
+}
+@media (max-width: 640px) {
+  .verdict-col, .report { padding: 17px; }
+  .verdict { font-size: clamp(32px, 9vw, 44px); }
+}

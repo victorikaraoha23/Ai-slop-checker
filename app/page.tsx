@@ -16,6 +16,7 @@ import type { CheckResult } from '@/lib/types';
 import type { Recommendation } from '@/lib/recommend';
 
 type Tab = 'site' | 'text' | 'doc' | 'shot';
+type Theme = 'light' | 'dark';
 type UiResult = CheckResult & { fix: string; plan: Recommendation[] };
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'site', label: 'Site URL' },
@@ -23,12 +24,13 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'doc', label: 'Document' },
   { id: 'shot', label: 'Screenshot' },
 ];
-const CAP = 'Sensor array live. Every input gets dissected: markup, prose, pixels.';
+const CAP = 'A closer look at the structure, content and visual signals found across your website.';
 const SITE_SCAN_STORAGE_KEY = 'slopcheck:active-site-scan';
 const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
 export default function HomePage() {
   const [tab, setTab] = useState<Tab>('site');
+  const [theme, setTheme] = useState<Theme>('light');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [log, setLog] = useState<{ label: string; hit: boolean }[]>([]);
@@ -43,6 +45,25 @@ export default function HomePage() {
   useEffect(() => {
     if (canvasRef.current) return drawBlobField(canvasRef.current);
   }, []);
+  useEffect(() => {
+    // Defer the preference update until after the effect has completed. This
+    // avoids a synchronous cascading render while still restoring the saved
+    // theme immediately after the page mounts.
+    const timer = window.setTimeout(() => {
+      const savedTheme = window.localStorage.getItem('slopcheck:theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        setTheme(savedTheme);
+      } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        setTheme('dark');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem('slopcheck:theme', theme);
+  }, [theme]);
+
   useEffect(() => {
     try {
       const savedScanId = window.sessionStorage.getItem(SITE_SCAN_STORAGE_KEY);
@@ -299,18 +320,18 @@ export default function HomePage() {
   return (
     <div className="wrap">
       <header className="top">
-        <span className="mark">slop<span className="slash">/</span>check <span className="live"><i />LIVE</span></span>
-        <span className="tag">A forensic lab for machine-made content</span>
+        <span className="mark">AI <span className="slash">/</span> Slop Checker <span className="live"><i />AUDIT ENGINE</span></span>
+        <div className="top-actions"><span className="tag">A forensic lab for machine-made content</span><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} aria-label="Toggle color theme" aria-pressed={theme === 'dark'}>{theme === 'light' ? 'Dark mode' : 'Light mode'}</button></div>
       </header>
       <div className="ticker" aria-hidden="true">
-        <span>DELVE DETECTED · SEAMLESS FLAGGED · GRADIENT FOG AT 80% · BADGE + CENTERED HERO COMBO · EM-DASH CHAINS · LOVABLE FINGERPRINT CONFIRMED · READING PIXELS · CONSULTING SECOND OPINION ·&nbsp;</span>
+        <span>WEBSITE QUALITY · SEARCH VISIBILITY · CONTENT CLARITY · DESIGN SIGNALS · TECHNICAL STRUCTURE ·&nbsp;</span>
       </div>
       <main>
         <section className="hero">
           <div className="intro">
-            <span className="kicker">Field instrument · No. 04</span>
-            <h1>Is it <span className="hot">AI slop?</span></h1>
-            <p className="lede">Four instruments, one verdict. Scan a site for builder fingerprints, run 8 text engines over suspect prose, dissect a document, or read the pixels.</p>
+            <span className="kicker">Website audit / 01</span>
+            <h1>Find what’s holding your <span className="hot">website back.</span></h1>
+            <p className="lede">Get a clearer picture of your website’s SEO, AI visibility, content quality, design signals and technical structure — with practical recommendations you can act on.</p>
             <div className="seg" role="tablist" aria-label="What are you checking">
               {TABS.map((t) => (
                 <button key={t.id} role="tab" aria-selected={tab === t.id}
@@ -344,10 +365,32 @@ export default function HomePage() {
             </ol>
           </figure>
         </section>
+        {busy ? (
+          <section className="scan-progress" aria-live="polite" aria-label="Website audit progress">
+            <div className="progress-heading">
+              <span className="progress-pulse" aria-hidden="true" />
+              <div>
+                <p className="report-h">Audit in progress</p>
+                <h2>{log[log.length - 1]?.label ?? 'Preparing your website audit'}</h2>
+                <p className="fine">We’re working through the site and collecting evidence. Larger websites can take several minutes.</p>
+              </div>
+            </div>
+            <ol className="progress-events">
+              {log.slice(-5).map((item, index) => (
+                <li key={index} className={item.hit ? 'hit' : ''}>
+                  <span className="progress-marker" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  <b>{item.hit ? 'FOUND' : 'IN PROGRESS'}</b>
+                </li>
+              ))}
+            </ol>
+            {activeScanId ? <p className="fine progress-saved">Your scan ID is saved in this browser tab. You can resume tracking if you leave and return.</p> : null}
+          </section>
+        ) : null}
         <section className="stats" aria-label="Lab capabilities">
-          <div className="stat"><b>8</b><span>text engines</span></div>
-          <div className="stat"><b>25</b><span>design detectors</span></div>
-          <div className="stat"><b>7</b><span>builder fingerprints</span></div>
+          <div className="stat"><b>8</b><span>text analysis engines</span></div>
+          <div className="stat"><b>25</b><span>design checks</span></div>
+          <div className="stat"><b>7</b><span>builder signatures</span></div>
           <div className="stat"><b>30</b><span>day scan retention</span></div>
         </section>
         {siteReport ? (

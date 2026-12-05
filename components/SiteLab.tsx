@@ -45,15 +45,22 @@ interface SiteReport {
 export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck: (url: string) => void; onResume: () => void; resumeAvailable: boolean; busy: boolean }) {
   const [url, setUrl] = useState('');
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); onCheck(url.trim()); }}>
-      <div className="row">
+    <form className="panel audit-form" onSubmit={(e) => { e.preventDefault(); onCheck(url.trim()); }}>
+      <label className="audit-label" htmlFor="website-url">Website URL</label>
+      <div className="row audit-input-row">
         <label className="field">
-          <span className="sr-only">Website link</span>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" placeholder="yourwebsite.com" spellCheck={false} />
+          <span className="sr-only">Website URL to audit</span>
+          <input id="website-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoComplete="url" placeholder="https://yourwebsite.com" spellCheck={false} required aria-describedby="audit-hint" />
         </label>
-        <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Scanning…' : resumeAvailable ? 'Resume saved scan first' : 'Scan site'}</button>
+        <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Starting audit…' : 'Start audit'}</button>
       </div>
-      {resumeAvailable ? <div className="row"><button className="quiet" type="button" onClick={onResume} disabled={busy}>Resume scan</button><p className="fine">A previous scan is still saved in this tab. Resume it instead of submitting another job.</p></div> : null}
+      <p className="audit-hint" id="audit-hint">Enter your homepage URL. We’ll discover and assess pages on the same website.</p>
+      {resumeAvailable ? (
+        <div className="resume-panel">
+          <div><strong>A scan is already in progress</strong><p className="fine">Resume tracking the saved scan. Starting another scan will wait until this one is cleared.</p></div>
+          <button className="quiet" type="button" onClick={onResume} disabled={busy}>Resume scan</button>
+        </div>
+      ) : null}
     </form>
   );
 }
