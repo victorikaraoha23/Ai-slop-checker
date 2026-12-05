@@ -50,7 +50,7 @@ export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck:
       <div className="row audit-input-row">
         <label className="field">
           <span className="sr-only">Website URL to audit</span>
-          <input id="website-url" type="text" value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoComplete="url" placeholder="https://yourwebsite.com" spellCheck={false} required aria-describedby="audit-hint" />
+          <input id="website-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoComplete="url" placeholder="https://yourwebsite.com" spellCheck={false} required aria-describedby="audit-hint" />
         </label>
         <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Starting audit…' : 'Start audit'}</button>
       </div>
