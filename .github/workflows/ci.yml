@@ -66,6 +66,29 @@ jobs:
       - name: Build isolated renderer container
         run: docker build -f browser-renderer/Dockerfile -t ai-slop-checker-browser-renderer:ci .
 
+      - name: Start isolated renderer for integration tests
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
+        run: docker compose -f browser-renderer/compose.yml up -d --build
+
+      - name: Exercise authenticated Chromium renderer over HTTP
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
+          BROWSER_RENDERER_TEST_URL: http://127.0.0.1:8787
+        run: npm run test:renderer:integration
+
+      - name: Renderer logs on integration failure
+        if: failure()
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
+        run: docker compose -f browser-renderer/compose.yml logs --no-color --tail=200
+
+      - name: Stop isolated renderer
+        if: always()
+        env:
+          BROWSER_RENDERER_TOKEN: ci-renderer-integration-token-with-at-least-32-characters
+        run: docker compose -f browser-renderer/compose.yml down --remove-orphans
+
       - name: Unit and API tests
         run: npm test
 

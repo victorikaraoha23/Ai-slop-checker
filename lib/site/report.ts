@@ -16,9 +16,11 @@ export interface AggregatedGoodMark extends GoodMark {
 }
 
 /**
- * Deduplicate repeated detector IDs across pages. Repetition increases the
- * prevalence shown to the user, not the score: a site-wide issue is not
- * counted as 30 separate defects merely because it appears on 30 pages.
+ * Aggregate findings by detector across distinct pages.
+ *
+ * A detector may emit more than one evidence item for the same page. That
+ * must not inflate affectedPages: prevalence is a count of distinct pages,
+ * not a count of raw detector records.
  */
 export function aggregatePageAudits(audits: PageAudit[]): {
   findings: AggregatedFinding[];
@@ -28,7 +30,11 @@ export function aggregatePageAudits(audits: PageAudit[]): {
   const goodMarks = new Map<string, AggregatedGoodMark>();
 
   for (const audit of audits) {
+    const pageFindingIds = new Set<string>();
     for (const finding of audit.findings) {
+      if (pageFindingIds.has(finding.id)) continue;
+      pageFindingIds.add(finding.id);
+
       const current = findings.get(finding.id);
       if (!current) {
         findings.set(finding.id, {
@@ -57,7 +63,10 @@ export function aggregatePageAudits(audits: PageAudit[]): {
       }
     }
 
+    const pageGoodMarkTitles = new Set<string>();
     for (const mark of audit.goodMarks) {
+      if (pageGoodMarkTitles.has(mark.title)) continue;
+      pageGoodMarkTitles.add(mark.title);
       const current = goodMarks.get(mark.title);
       if (current) current.affectedPages += 1;
       else goodMarks.set(mark.title, { ...mark, affectedPages: 1 });

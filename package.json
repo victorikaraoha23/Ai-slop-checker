@@ -9,13 +9,14 @@
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts",
+    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts tests/report.test.ts",
     "test:e2e": "playwright test",
     "test:all": "npm test && npm run test:e2e",
     "audit": "npm audit --audit-level=high",
     "security:check": "npm audit --audit-level=high",
     "typecheck:renderer": "npm run typecheck --prefix browser-renderer",
-    "audit:renderer": "npm audit --prefix browser-renderer --audit-level=high"
+    "audit:renderer": "npm audit --prefix browser-renderer --audit-level=high",
+    "test:renderer:integration": "node tests/renderer.integration.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
