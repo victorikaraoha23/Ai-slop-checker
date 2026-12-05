@@ -1,5 +1,7 @@
 # Isolated, IP-pinned browser renderer
 
+> **Not the active provider:** the application currently uses Browserless for the initial managed-browser phase. This separate container is retained as the stricter, self-hosted alternative because it supports pinned-IP Chromium host resolution. Its deployment instructions below do not configure the active Browserless integration.
+
 AI Slop Checker uses a separate Chromium service for JavaScript rendering. The service receives only a scan session ID, the requested URL, the validated hostname, the pinned public IP, and the applicable robots.txt rules. It does not receive database, queue, AI-provider, or Cloudflare credentials.
 
 ## Deploy the renderer

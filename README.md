@@ -4,14 +4,14 @@
 
 - **Live website:** https://ai-slop-checker-five.vercel.app/
 - **Source:** https://github.com/victorikaraoha23/Ai-slop-checker
-- **Status:** The application and bounded persistent website-scan pipeline are deployed. The replacement isolated Chromium renderer is implemented but its separate production service is not yet deployed and connected.
+- **Status:** The application and bounded persistent website-scan pipeline are deployed. Browserless CDP rendering is implemented behind server-only configuration; it remains disabled until a Browserless token is configured.
 
 ## Current capabilities
 
 | Analysis mode | Implemented capability |
 | --- | --- |
 | Website URL | Persistent asynchronous scans in production; same-host discovery through internal links and sitemaps; robots.txt-aware crawling; bounded page/depth/time limits; HTML/content checks; builder fingerprints; aggregated findings; coverage and page status; prioritized improvement suggestions; optional AI explanation |
-| JavaScript rendering | Separate authenticated, IP-pinned Chromium service is implemented. Until a production renderer endpoint is configured, scans use static HTML and report rendering as unavailable/disabled. |
+| JavaScript rendering | Optional Browserless-managed Chromium through Playwright CDP. Until BROWSERLESS_TOKEN is configured, scans use static HTML. |
 | Text | Eight-engine heuristic ensemble covering phrase patterns, burstiness, vocabulary, repetition, readability, predictability, structure, and sentiment |
 | Documents | Extracts text from PDF, DOCX, TXT, and Markdown before text analysis |
 | Screenshot | Client-side visual-signal analysis of uploaded screenshots |
@@ -34,10 +34,10 @@ Current website audits are an initial set of HTML and content checks. Comprehens
 - **Persistence:** Neon PostgreSQL for scan state, events, page findings, and report data. Scan data has a 30-day retention period; fetched HTML is not persisted.
 - **Queue:** Upstash QStash for durable asynchronous production scan delivery and retries.
 - **Rate limiting:** Upstash Redis REST API. Production and Preview fail closed if Redis is unavailable.
-- **Rendering:** Separate Dockerized Chromium service with bearer authentication, public-IP validation/pinning, same-host request policy, robots checks, per-page contexts, and resource limits. The app retains static HTML when rendering is unavailable.
+- **Rendering:** Optional Browserless shared-fleet Chromium through Playwright CDP, with same-host request filtering, robots checks, per-page contexts, bounded sessions, and static HTML fallback. Unlike the self-hosted pinned-IP renderer retained in the repository, Browserless does not expose socket-level IP pinning; this managed-browser trust boundary needs adversarial SSRF/DNS-rebinding verification before broad public use.
 - **AI:** Optional OpenRouter second opinion, bounded by request timeout and response size.
 
-The application and browser renderer are separate trust boundaries. The renderer receives no database, queue, or AI credentials. Host-level egress controls remain required defense-in-depth; browser request filtering and Chromium resolver rules alone are not a guarantee of socket-level isolation.
+The Browserless browser is a separate trust boundary and receives no database, queue, or AI credentials. Browser request filtering and before/after DNS checks reduce risk but do not provide remote socket-level IP pinning. The repository retains a hardened self-hosted renderer implementation as a possible future alternative when strict egress control is required.
 
 ## Local development
 

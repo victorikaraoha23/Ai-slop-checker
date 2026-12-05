@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright-core';
 import { extractVisibleText } from '@/lib/html';
-import { readBoundedJsonResponse } from '@/lib/api';
-import { getBrowserRendererConfig } from '@/lib/env';
+import { getBrowserlessConfig } from '@/lib/env';
 import { resolvePublicAddress } from '@/lib/safe-fetch';
 import { allowedByRobots, isAllowedBrowserRequest } from './robots';
 
@@ -17,7 +21,6 @@ export interface RenderPageResult {
   finalUrl?: string;
   error?: string;
 }
-
 export function isJavascriptShell(html: string): boolean {
   const visibleText = extractVisibleText(html, {
     excludeNavigation: true,
@@ -31,6 +34,81 @@ export function isJavascriptShell(html: string): boolean {
   );
 }
 
+export async function runBeforeDeadline<T>(
+  startOperation: () => Promise<T>,
+  deadline: number,
+  label: string,
+): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0)
+    throw new Error(label + ' exceeded the JavaScript rendering time budget.');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => {
+        if (Date.now() >= deadline)
+          throw new Error(
+            label + ' exceeded the JavaScript rendering time budget.',
+          );
+        return startOperation();
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                label + ' exceeded the JavaScript rendering time budget.',
+              ),
+            ),
+          remaining,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function serializePageHtmlWithinLimit(
+  page: Pick<Page, 'evaluate'>,
+  maxBytes = MAX_RENDER_HTML_BYTES,
+): Promise<string> {
+  const html = await page.evaluate((limit) => {
+    const root = document.documentElement;
+    const byteLength = (
+      window as Window & { __aiSlopUtf8ByteLength?: (value: string) => number }
+    ).__aiSlopUtf8ByteLength;
+    if (!root || typeof byteLength !== 'function') return null;
+
+    // Bound the likely serialized size before allocating the full HTML string.
+    // Escaped text and attribute values expand by at most six UTF-8 bytes/byte.
+    let estimatedBytes = 0;
+    let visitedNodes = 0;
+    const walker = document.createTreeWalker(root, 0xffffffff);
+    for (let node: Node | null = root; node; node = walker.nextNode()) {
+      visitedNodes += 1;
+      if (visitedNodes > 20_000) return null;
+      if (node.nodeType === 1) {
+        const element = node as Element;
+        estimatedBytes += 128 + byteLength(element.tagName);
+        for (const attribute of Array.from(element.attributes)) {
+          estimatedBytes +=
+            16 + byteLength(attribute.name) + byteLength(attribute.value) * 6;
+        }
+      } else if (node.nodeValue) {
+        estimatedBytes += 16 + byteLength(node.nodeValue) * 6;
+      }
+      if (estimatedBytes > limit) return null;
+    }
+
+    const serialized = root.outerHTML;
+    return byteLength(serialized) <= limit ? serialized : null;
+  }, maxBytes);
+  if (typeof html !== 'string' || Buffer.byteLength(html, 'utf8') > maxBytes)
+    throw new Error('Rendered HTML exceeded the configured page limit.');
+  return html;
+}
+
 export function getBoundedRenderDeadline(
   now: number,
   budgetMs: number,
@@ -40,59 +118,60 @@ export function getBoundedRenderDeadline(
   return Math.min(existingDeadline ?? now + budgetMs, crawlDeadline);
 }
 
-export interface IsolatedRendererDependencies {
+export interface BrowserRendererDependencies {
+  connectOverCDP?: typeof chromium.connectOverCDP;
   resolveAddress?: typeof resolvePublicAddress;
-  fetcher?: typeof fetch;
-  createSessionId?: () => string;
 }
 
 export function createSafeBrowserRenderer(
   inputUrl: string,
   options: { maxDurationMs?: number; maxPages?: number } = {},
-  dependencies: IsolatedRendererDependencies = {},
+  dependencies: BrowserRendererDependencies = {},
 ) {
-  const config = (() => {
-    try { return getBrowserRendererConfig(); } catch { return null; }
-  })();
+  const connectOverCDP =
+    dependencies.connectOverCDP ?? chromium.connectOverCDP.bind(chromium);
   const resolveAddress = dependencies.resolveAddress ?? resolvePublicAddress;
-  const fetcher = dependencies.fetcher ?? fetch;
-  const createSessionId = dependencies.createSessionId ?? randomUUID;
+  let config: ReturnType<typeof getBrowserlessConfig> = null;
+  try {
+    config = getBrowserlessConfig();
+  } catch {
+    config = null;
+  }
   const host = new URL(inputUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const budget = Math.max(1_000, Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS));
-  const maxPages = Math.max(1, Math.min(MAX_RENDER_PAGES, options.maxPages ?? MAX_RENDER_PAGES));
-  const sessionId = createSessionId();
+  const budget = Math.max(
+    1_000,
+    Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS),
+  );
+  const maxPages = Math.max(
+    1,
+    Math.min(MAX_RENDER_PAGES, options.maxPages ?? MAX_RENDER_PAGES),
+  );
   let deadline: number | null = null;
   let queue: Promise<void> = Promise.resolve();
   let attempted = 0;
-  let pinnedAddress: string | null = null;
+  let browser: Browser | null = null;
+  let scanAddress: string | null = null;
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
-
-  async function request(path: '/render' | '/close', body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
-    if (!config) throw new Error('The isolated browser renderer is not configured.');
-    const response = await fetcher(config.baseUrl + path, {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + config.token,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(Math.max(250, timeoutMs)),
+  async function getBrowser(timeoutMs: number): Promise<Browser> {
+    if (!config) throw new Error('Browserless is not configured.');
+    if (shuttingDown) throw new Error('Browser renderer is shutting down.');
+    if (browser?.isConnected()) return browser;
+    browser = null;
+    const endpoint = new URL('wss://' + config.endpoint);
+    endpoint.searchParams.set('token', config.token);
+    // Bound the remote session lifetime. The application-level render deadline
+    // remains much shorter and is enforced independently.
+    endpoint.searchParams.set('timeout', '120000');
+    const connectedBrowser = await connectOverCDP(endpoint.toString(), {
+      timeout: Math.max(500, Math.min(2_500, timeoutMs)),
     });
-    const payload = await readBoundedJsonResponse(response, 4_000_000) as {
-      ok?: unknown;
-      error?: unknown;
-      html?: unknown;
-      finalUrl?: unknown;
-    };
-    if (!response.ok || payload?.ok !== true) {
-      const message = typeof payload?.error === 'string' ? payload.error.slice(0, 160) : 'The isolated browser renderer returned an error.';
-      throw new Error(message);
+    if (shuttingDown) {
+      await connectedBrowser.close().catch(() => undefined);
+      throw new Error('Browser renderer is shutting down.');
     }
-    return payload;
+    browser = connectedBrowser;
+    return connectedBrowser;
   }
 
   async function renderPage(
@@ -101,75 +180,266 @@ export function createSafeBrowserRenderer(
     robotsTxt: string,
     crawlDeadline: number,
   ): Promise<RenderPageResult> {
-    if (shuttingDown) return { html, attempted: false, rendered: false, error: 'Browser renderer is shutting down.' };
-    if (!isJavascriptShell(html)) return { html, attempted: false, rendered: false };
-    if (!config) return { html, attempted: false, rendered: false, error: 'The isolated browser renderer is not configured; static HTML retained.' };
-    deadline = getBoundedRenderDeadline(Date.now(), budget, crawlDeadline, deadline);
-    if (attempted >= maxPages || Date.now() >= deadline) {
-      return { html, attempted: false, rendered: false, error: 'JavaScript rendering budget reached; static HTML retained.' };
-    }
+    if (shuttingDown)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error: 'Browser renderer is shutting down.',
+      };
+    if (!isJavascriptShell(html))
+      return { html, attempted: false, rendered: false };
+    if (!config)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error:
+          'Browserless is not configured; static HTML retained.',
+      };
+    deadline = getBoundedRenderDeadline(
+      Date.now(),
+      budget,
+      crawlDeadline,
+      deadline,
+    );
+    if (attempted >= maxPages || Date.now() >= deadline)
+      return {
+        html,
+        attempted: false,
+        rendered: false,
+        error: 'JavaScript rendering budget reached; static HTML retained.',
+      };
     attempted++;
+    let context: BrowserContext | null = null;
+    let page: Page | null = null;
     try {
       const target = new URL(url);
       if (
         target.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
         !['http:', 'https:'].includes(target.protocol) ||
-        target.username || target.password ||
-        (target.port && target.port !== (target.protocol === 'https:' ? '443' : '80')) ||
+        target.username ||
+        target.password ||
+        (target.port &&
+          target.port !== (target.protocol === 'https:' ? '443' : '80')) ||
         !allowedByRobots(robotsTxt, target.pathname + target.search)
-      ) throw new Error('Page is outside the permitted same-host crawl scope.');
-      if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000) throw new Error('robots.txt exceeds the renderer limit.');
-
+      )
+        throw new Error('Page is outside the permitted same-host crawl scope.');
+      if (Buffer.byteLength(robotsTxt, 'utf8') > 256_000)
+        throw new Error('robots.txt exceeds the Browserless limit.');
       let remaining = deadline - Date.now();
-      if (remaining < 500) throw new Error('JavaScript rendering time budget exhausted.');
-      const resolved = await resolveAddress(host, Math.min(1_500, remaining));
-      if (pinnedAddress && pinnedAddress !== resolved.address) {
-        throw new Error('Target DNS changed during the scan; rendering was rejected.');
-      }
-      pinnedAddress = resolved.address;
+      if (remaining < 500)
+        throw new Error('JavaScript rendering time budget exhausted.');
+
+      // Browserless is a remote managed browser. We enforce same-host request
+      // filtering here and compare DNS before/after navigation, but cannot pin
+      // the remote browser socket to this resolved address.
+      const resolved = await runBeforeDeadline(
+        () => resolveAddress(host, Math.min(1_500, remaining)),
+        deadline,
+        'DNS validation',
+      );
+      if (scanAddress && scanAddress !== resolved.address)
+        throw new Error(
+          'Target DNS changed during the scan; rendering was rejected.',
+        );
+      scanAddress = resolved.address;
       remaining = deadline - Date.now();
-      if (remaining < 500) throw new Error('JavaScript rendering time budget exhausted.');
+      if (remaining < 500)
+        throw new Error('JavaScript rendering time budget exhausted.');
 
-      const payload = await request('/render', {
-        sessionId,
-        url: target.toString(),
-        host,
-        pinnedAddress,
-        robotsTxt,
-        timeoutMs: Math.min(MAX_PAGE_RENDER_MS, remaining),
-      }, Math.min(4_500, remaining)) as { html?: unknown; finalUrl?: unknown };
+      const activeBrowser = await runBeforeDeadline(
+        () => getBrowser(Math.min(2_000, remaining)),
+        deadline,
+        'Browser session setup',
+      );
+      context = await runBeforeDeadline(
+        () =>
+          activeBrowser.newContext({
+            javaScriptEnabled: true,
+            serviceWorkers: 'block',
+            acceptDownloads: false,
+            ignoreHTTPSErrors: false,
+            viewport: { width: 1365, height: 900 },
+            deviceScaleFactor: 1,
+            reducedMotion: 'reduce',
+          }),
+        deadline,
+        'Browser context creation',
+      );
+      await runBeforeDeadline(
+        () =>
+          context!.addInitScript(() => {
+            const Encoder = window.TextEncoder;
+            const encoder = new Encoder();
+            const byteLength = (value: string) =>
+              encoder.encode(value).byteLength;
+            Object.freeze(Encoder.prototype);
+            Object.freeze(Encoder);
+            Object.defineProperty(window, '__aiSlopUtf8ByteLength', {
+              value: Object.freeze(byteLength),
+              configurable: false,
+              writable: false,
+            });
+            for (const api of [
+              'RTCPeerConnection',
+              'webkitRTCPeerConnection',
+              'WebTransport',
+            ]) {
+              Object.defineProperty(window, api, {
+                value: undefined,
+                configurable: false,
+                writable: false,
+              });
+            }
+          }),
+        deadline,
+        'Browser initialization',
+      );
+      await runBeforeDeadline(
+        () =>
+          context!.route('**/*', async (route) => {
+            if (
+              !isAllowedBrowserRequest(
+                route.request().url(),
+                route.request().method(),
+                host,
+                robotsTxt,
+              )
+            ) {
+              await route.abort('blockedbyclient');
+              return;
+            }
+            await route.continue();
+          }),
+        deadline,
+        'Request guard setup',
+      );
+      context.routeWebSocket('**/*', (socket) => socket.close());
+      page = await runBeforeDeadline(
+        () => context!.newPage(),
+        deadline,
+        'Page creation',
+      );
+      page.setDefaultNavigationTimeout(Math.min(MAX_PAGE_RENDER_MS, remaining));
+      page.setDefaultTimeout(Math.min(MAX_PAGE_RENDER_MS, remaining));
+      page.on('dialog', (dialog) => {
+        void dialog.dismiss().catch(() => undefined);
+      });
+      page.on('popup', (popup) => {
+        void popup.close().catch(() => undefined);
+      });
 
-      if (typeof payload.html !== 'string' || Buffer.byteLength(payload.html, 'utf8') > MAX_RENDER_HTML_BYTES) {
-        throw new Error('Isolated browser renderer returned invalid or oversized HTML.');
-      }
-      const finalUrl = typeof payload.finalUrl === 'string' ? new URL(payload.finalUrl) : target;
+      const response = await runBeforeDeadline(
+        () =>
+          page!.goto(target.toString(), {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.min(MAX_PAGE_RENDER_MS, remaining),
+          }),
+        deadline,
+        'Page navigation',
+      );
+      if (!response || response.status() < 200 || response.status() >= 400)
+        throw new Error(
+          'Browserless navigation did not return a successful page.',
+        );
+      await runBeforeDeadline(
+        () =>
+          page!.waitForLoadState('networkidle', {
+            timeout: Math.min(450, Math.max(1, deadline! - Date.now())),
+          }),
+        deadline,
+        'Page stabilization',
+      ).catch(() => undefined);
+
+      const finalUrl = new URL(page.url());
       if (
         finalUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
         !['http:', 'https:'].includes(finalUrl.protocol) ||
-        finalUrl.username || finalUrl.password ||
-        (finalUrl.port && finalUrl.port !== (finalUrl.protocol === 'https:' ? '443' : '80')) ||
-        !allowedByRobots(robotsTxt, finalUrl.pathname + finalUrl.search) ||
-        !isAllowedBrowserRequest(finalUrl.toString(), 'GET', host, robotsTxt)
-      ) throw new Error('Rendered navigation left the permitted same-host crawl scope.');
+        finalUrl.username ||
+        finalUrl.password ||
+        (finalUrl.port &&
+          finalUrl.port !== (finalUrl.protocol === 'https:' ? '443' : '80')) ||
+        !allowedByRobots(robotsTxt, finalUrl.pathname + finalUrl.search)
+      )
+        throw new Error(
+          'Rendered navigation left the permitted same-host crawl scope.',
+        );
+      if (deadline - Date.now() < 250)
+        throw new Error('JavaScript rendering time budget exhausted.');
+      const after = await runBeforeDeadline(
+        () => resolveAddress(host, Math.min(1_000, deadline! - Date.now())),
+        deadline,
+        'Final DNS validation',
+      );
+      if (after.address !== scanAddress)
+        throw new Error(
+          'Target DNS changed during rendering; rendered HTML was discarded.',
+        );
 
-      const words = extractVisibleText(payload.html, { excludeNavigation: true, maxLength: 2_000 }).split(/\s+/).filter(Boolean).length;
-      if (words <= 3) return { html, attempted: true, rendered: false, error: 'JavaScript finished without exposing meaningful visible text.' };
-      return { html: payload.html, attempted: true, rendered: true, finalUrl: finalUrl.toString() };
+      const renderedHtml = await runBeforeDeadline(
+        () => serializePageHtmlWithinLimit(page!),
+        deadline,
+        'Rendered HTML serialization',
+      );
+      if (Buffer.byteLength(renderedHtml, 'utf8') > MAX_RENDER_HTML_BYTES)
+        throw new Error('Rendered HTML exceeded the configured page limit.');
+      const words = extractVisibleText(renderedHtml, {
+        excludeNavigation: true,
+        maxLength: 2_000,
+      })
+        .split(/\s+/)
+        .filter(Boolean).length;
+      if (words <= 3)
+        return {
+          html,
+          attempted: true,
+          rendered: false,
+          error:
+            'JavaScript finished without exposing meaningful visible text.',
+        };
+      return {
+        html: renderedHtml,
+        attempted: true,
+        rendered: true,
+        finalUrl: finalUrl.toString(),
+      };
     } catch (error) {
       return {
         html,
         attempted: true,
         rendered: false,
-        error: error instanceof Error ? error.message.slice(0, 160) : 'Isolated browser rendering failed.',
+        error:
+          error instanceof Error
+            ? error.message
+                .replace(config?.token ?? '', '[redacted]')
+                .slice(0, 160)
+            : 'Browserless failed.',
       };
+    } finally {
+      if (context)
+        await Promise.race([
+          context.close().catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 500)),
+        ]);
     }
   }
 
   return {
     enabled: Boolean(config),
-    renderPage(url: string, html: string, robotsTxt: string, crawlDeadline = Number.POSITIVE_INFINITY): Promise<RenderPageResult> {
-      const task = queue.then(() => renderPage(url, html, robotsTxt, crawlDeadline));
-      queue = task.then(() => undefined, () => undefined);
+    renderPage(
+      url: string,
+      html: string,
+      robotsTxt: string,
+      crawlDeadline = Number.POSITIVE_INFINITY,
+    ): Promise<RenderPageResult> {
+      const task = queue.then(() =>
+        renderPage(url, html, robotsTxt, crawlDeadline),
+      );
+      queue = task.then(
+        () => undefined,
+        () => undefined,
+      );
       return task;
     },
     close(): Promise<void> {
@@ -177,8 +447,14 @@ export function createSafeBrowserRenderer(
       shuttingDown = true;
       closePromise = (async () => {
         await queue;
-        if (!config || !pinnedAddress) return;
-        await request('/close', { sessionId }, 1_500).catch(() => undefined);
+        const activeBrowser = browser;
+        browser = null;
+        if (activeBrowser) {
+          await Promise.race([
+            activeBrowser.close().catch(() => undefined),
+            new Promise<void>((resolve) => setTimeout(resolve, 750)),
+          ]);
+        }
       })();
       return closePromise;
     },
