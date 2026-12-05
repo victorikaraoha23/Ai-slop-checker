@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { TextLab } from '@/components/TextLab';
 import { DocLab } from '@/components/DocLab';
-import { SiteLab, SiteReport } from '@/components/SiteLab';
+import { SiteLab, SiteReport, SiteScanProgressPanel, type SiteScanProgress } from '@/components/SiteLab';
 import { ShotUploader } from '@/components/ShotUploader';
 import { ResultView } from '@/components/ResultView';
 import { ImprovementPlan } from '@/components/Forensics';
@@ -37,6 +37,7 @@ export default function HomePage() {
   const [result, setResult] = useState<UiResult | null>(null);
   const [siteReport, setSiteReport] = useState<Parameters<typeof SiteReport>[0]['report'] | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<SiteScanProgress | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [showOrig, setShowOrig] = useState(false);
   const [critic, setCritic] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export default function HomePage() {
   }
   function clear() {
     setResult(null); setSiteReport(null); setCritic(null);
-    setLog([]); setError(''); setShowOrig(false);
+    setLog([]); setError(''); setShowOrig(false); setScanProgress(null);
   }
   function saveActiveScan(scanId: string | null) {
     setActiveScanId(scanId);
@@ -125,6 +126,20 @@ export default function HomePage() {
         throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
       }
       const state = statusData.data;
+      const progress = state.progress ?? {};
+      setScanProgress({
+        status: state.status,
+        stage: state.stage ?? state.status,
+        discovered: Number(progress.discovered ?? 0),
+        scanned: Number(progress.scanned ?? 0),
+        failed: Number(progress.failed ?? 0),
+        skipped: Number(progress.skipped ?? 0),
+        coverage: Number(progress.coverage ?? 0),
+        events: Array.isArray(state.events) ? [...state.events].reverse().filter((event: { stage?: unknown; message?: unknown; created_at?: unknown }) =>
+          typeof event.stage === 'string' && typeof event.message === 'string' && typeof event.created_at === 'string'
+        ) : [],
+        createdAt: typeof state.createdAt === 'string' ? state.createdAt : undefined,
+      });
       if (state.status === 'completed' && state.report) return state.report;
       if (state.status === 'failed') {
         saveActiveScan(null);
@@ -157,6 +172,7 @@ export default function HomePage() {
   async function checkSite(url: string) {
     if (!url) { setError('Paste a URL first.'); return; }
     clear(); setBusy(true);
+    setScanProgress({ status: 'queued', stage: 'queued', discovered: 0, scanned: 0, failed: 0, skipped: 0, coverage: 0, events: [] });
     trace('fetching page', false);
     try {
       const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
@@ -365,28 +381,7 @@ export default function HomePage() {
             </ol>
           </figure>
         </section>
-        {busy ? (
-          <section className="scan-progress" aria-live="polite" aria-label="Website audit progress">
-            <div className="progress-heading">
-              <span className="progress-pulse" aria-hidden="true" />
-              <div>
-                <p className="report-h">Audit in progress</p>
-                <h2>{log[log.length - 1]?.label ?? 'Preparing your website audit'}</h2>
-                <p className="fine">We’re working through the site and collecting evidence. Larger websites can take several minutes.</p>
-              </div>
-            </div>
-            <ol className="progress-events">
-              {log.slice(-5).map((item, index) => (
-                <li key={index} className={item.hit ? 'hit' : ''}>
-                  <span className="progress-marker" aria-hidden="true" />
-                  <span>{item.label}</span>
-                  <b>{item.hit ? 'FOUND' : 'IN PROGRESS'}</b>
-                </li>
-              ))}
-            </ol>
-            {activeScanId ? <p className="fine progress-saved">Your scan ID is saved in this browser tab. You can resume tracking if you leave and return.</p> : null}
-          </section>
-        ) : null}
+        {busy ? <SiteScanProgressPanel progress={scanProgress} saved={Boolean(activeScanId)} /> : null}
         <section className="stats" aria-label="Lab capabilities">
           <div className="stat"><b>8</b><span>text analysis engines</span></div>
           <div className="stat"><b>25</b><span>design checks</span></div>
@@ -412,17 +407,6 @@ export default function HomePage() {
                 <div className="total"><span>Observable issue score</span><span>{siteReport.design.score}/100</span></div>
               </div>
               <p className="fine">Builder fingerprints use markers verified on live deployments. Style signals alone are never used as builder evidence. Text methods ported from SlopTotal research (MIT).</p>
-            </div>
-            <div className="report">
-              <h3 className="report-h">The evidence</h3>
-              <ol className="ev">{siteReport.design.findings.map((f) => (
-                <li key={f.id}>
-                  <h4>{f.title} · {f.affectedPages}/{siteReport.crawl?.scanned ?? 1} pages</h4>
-                  <p>{f.note}</p>
-                  {f.sampleUrls.length ? <p className="fine">Examples: {f.sampleUrls.join(' · ')}</p> : null}
-                </li>
-              ))}</ol>
-              {siteReport.plan?.length ? <ImprovementPlan plan={siteReport.plan} /> : null}
             </div>
           </section>
         ) : null}
