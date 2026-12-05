@@ -303,14 +303,14 @@ export default function HomePage() {
         <span className="tag">A forensic lab for machine-made content</span>
       </header>
       <div className="ticker" aria-hidden="true">
-        <span>DELVE DETECTED · SEAMLESS FLAGGED · GRADIENT FOG AT 80% · BADGE + CENTERED HERO COMBO · EM-DASH CHAINS · LOVABLE FINGERPRINT CONFIRMED · READING PIXELS · CONSULTING SECOND OPINION ·&nbsp;</span>
+        <span>WEBSITE QUALITY · SEARCH VISIBILITY · CONTENT CLARITY · DESIGN SIGNALS · TECHNICAL STRUCTURE ·&nbsp;</span>
       </div>
       <main>
         <section className="hero">
           <div className="intro">
-            <span className="kicker">Field instrument · No. 04</span>
-            <h1>Is it <span className="hot">AI slop?</span></h1>
-            <p className="lede">Four instruments, one verdict. Scan a site for builder fingerprints, run 8 text engines over suspect prose, dissect a document, or read the pixels.</p>
+            <span className="kicker">Website audit / 01</span>
+            <h1>Find what’s holding your <span className="hot">website back.</span></h1>
+            <p className="lede">Get a clearer picture of your website’s SEO, AI visibility, content quality, design signals and technical structure — with practical recommendations you can act on.</p>
             <div className="seg" role="tablist" aria-label="What are you checking">
               {TABS.map((t) => (
                 <button key={t.id} role="tab" aria-selected={tab === t.id}
