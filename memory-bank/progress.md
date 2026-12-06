@@ -15,10 +15,14 @@
 - [x] Tests: `tests/smoke.ts` (14) + `tests/api.test.ts` (19) + Playwright E2E (9)
 - [x] Memory bank initialized (brief, product, system, tech, active, progress)
 
-## In progress
-- [ ] Vercel deploy (import repo in dashboard or run `vercel --prod`)
+## Current status — 2026-12-06
+- Production application is deployed at https://ai-slop-checker-five.vercel.app/.
+- Phase 3 — Error Management and Recovery — merged to main.
+- Phase 4.1 — shared bounded API stream parsing and streamed-body size regression coverage — merged to main.
+- Phase 4.2 — dependency and repository audit — in progress; PR #22 refreshes stale project memory documentation and is pending CI.
+- Production deployment and production configuration changes require explicit user authorization.
 
-## Verified
+## Initial scaffold verification (historical)
 - [x] `npm test` — 33/33 (14 unit + 19 API), no network
 - [x] `npm run test:e2e` — 9/9 in Chromium
 - [x] `npm run build` — green, all 5 API routes compiled
@@ -48,3 +52,11 @@
 - Added separate service Docker/Compose files, an HTTPS + bearer-token deployment guide, service security tests, service TypeScript/audit checks in CI, and old-report compatibility in the UI.
 - Current local checks: main TypeScript, renderer TypeScript, ESLint, 57 smoke/API checks, 20 crawler/render/security tests, both dependency audits (0 vulnerabilities), production build, and 12/12 Playwright E2E tests pass. Vercel Preview and GitHub CI are pending. The Docker image was not built in the temporary workspace because no Docker runtime is available there; CI currently validates service source, dependencies, and seccomp JSON, with deployment validation still required.
 - GitHub review found four renderer issues: Chromium sandbox opt-in, render budget starting before discovery, same-scan render requests racing the single-slot service, and stalled browser calls retaining the slot. Fixed all four: enabled Chromium sandbox, start the budget at the first actual render, serialize rendering per scan, and add a server-side hard deadline with browser termination on timeout/client disconnect. Local checks rerun after fixes: TypeScript, renderer TypeScript, ESLint, 57 smoke/API checks, 20 crawler/render/security tests, 12 Playwright E2E tests, both dependency audits (0 vulnerabilities), and production build all pass. Pending: push review fixes to PR #9 and wait for fresh CI/re-review. The renderer service itself still needs deployment on the user's server and BROWSER_RENDERER_URL/BROWSER_RENDERER_TOKEN configuration; production remains unchanged.
+
+
+## 2026-12-06 — Recent engineering milestones
+- PR #19 redesigned scan progress and audit report experience; merged and deployed after browser tests, TypeScript, ESLint, and production build passed.
+- PR #20 hardened API errors, request parsing, polling recovery, and user-safe failure handling; merged after CI passed.
+- PR #21 centralized bounded API stream reading and added regression coverage for oversized streamed JSON without Content-Length; merged after the full CI pipeline passed.
+- Phase 4.2 audit found stale memory-bank files that still described the original prototype, old framework/runtime versions, no persistence, and a pending first deployment. These documents are being reconciled with the current architecture.
+- Root `tsx` is invoked by test scripts and is a candidate for `devDependencies`; the separately packaged `browser-renderer` uses `tsx` at runtime and must keep it in its own production dependencies.
