@@ -5,6 +5,7 @@ import {
   type Page,
 } from 'playwright-core';
 import { getBrowserlessConfig } from '@/lib/env';
+import { extractVisibleText } from '@/lib/html';
 import { resolvePublicAddress } from '@/lib/safe-fetch';
 import { allowedByRobots, isAllowedBrowserRequest, normalizeHostname } from './robots';
 import { isJavascriptShell, MAX_RENDER_HTML_BYTES, runBeforeDeadline, serializePageHtmlWithinLimit, getBoundedRenderDeadline } from './render-utils';
