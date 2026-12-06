@@ -1,6 +1,6 @@
 import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
-import { allowedByRobots } from './robots';
+import { allowedByRobots, normalizeHostname } from './robots';
 
 export interface CrawlProgress {
   discovered: number;
@@ -66,7 +66,7 @@ export function normalizePageUrl(raw: string, base: URL): URL | null {
   try {
     const url = new URL(raw, base);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-    if (url.hostname.toLowerCase() !== base.hostname.toLowerCase()) return null;
+    if (normalizeHostname(url.hostname) !== normalizeHostname(base.hostname)) return null;
     if (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')) return null;
     url.hash = '';
     if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
@@ -114,7 +114,7 @@ async function fetchWithBoundary(fetcher: Fetcher, url: string, origin: URL, all
   return fetcher(url, {
     allowNonHtml,
     allowedHost: origin.hostname,
-    allowUrl: (candidate) => candidate.hostname.toLowerCase() === origin.hostname.toLowerCase() &&
+    allowUrl: (candidate) => normalizeHostname(candidate.hostname) === normalizeHostname(origin.hostname) &&
       (!candidate.port || candidate.port === (candidate.protocol === 'https:' ? '443' : '80')) &&
       (!allowUrl || allowUrl(candidate)),
   });
