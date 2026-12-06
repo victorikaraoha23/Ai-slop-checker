@@ -9,8 +9,9 @@
 - A hardened self-hosted Chromium renderer remains in `browser-renderer/` as a stricter-egress alternative. Do not describe Browserless as having equivalent socket-level IP pinning.
 - UX/progress/report redesign is merged and deployed.
 - Phase 3 error handling and recovery work is merged.
-- Phase 4 codebase cleanup is active. Phase 4.1 shared bounded-stream parsing is merged. Phase 4.2 dependency and repository audit is underway.
-- PR #22 updates stale memory-bank engineering documentation; it is a documentation-only draft pending CI.
+- Phase 4.1 shared bounded-stream parsing is merged.
+- Phase 4.2 dependency, repository, and source-level maintainability audit is complete in code; final consolidation PR #27 is open with full CI passing and awaits the user's merge decision.
+- Recent cleanup PRs: #22 reconciled project documentation; #23 moved the root test runner to development dependencies; #24 removed an unused script alias and corrected renderer docs; #25–#26 centralized hostname comparison; #27 centralizes site identity validation and host labels.
 - Current engineering policy: work on `Update`, open focused PRs against `main`, wait for all checks, and merge only after the user explicitly asks. Do not deploy production or change production configuration without authorization.
 
 ## Known limitations / follow-ups

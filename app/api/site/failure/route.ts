@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { failSiteScan } from '@/lib/site/store';
 import { verifyQStashRequest } from '@/lib/site/qstash';
 import { logSiteScanEvent } from '@/lib/site/log';
+import { isScanId } from '@/lib/site/identity';
 
 export const runtime = 'nodejs';
 export const maxDuration = 10;
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   }
 
   const scanId = req.nextUrl.searchParams.get('scanId') ?? '';
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId)) {
+  if (!isScanId(scanId)) {
     return NextResponse.json({ ok: false, error: 'Invalid scan identifier.' }, { status: 400 });
   }
   try {

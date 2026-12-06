@@ -8,6 +8,7 @@ import { analyzeText } from '@/lib/text/ensemble';
 import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
 import { readBoundedJsonResponse } from '@/lib/api';
+import { siteHostLabel } from './identity';
 
 export interface SiteScanReport {
   data: {
@@ -93,7 +94,7 @@ export async function runSiteScan(
   ) => Promise<void>,
   includeText = true,
 ): Promise<{ report: SiteScanReport; crawl: CrawlResult }> {
-  const host = new URL(inputUrl).hostname.replace(/^www\./, '');
+  const host = siteHostLabel(new URL(inputUrl).hostname);
   const renderer = createSafeBrowserRenderer(inputUrl, { maxDurationMs: 7_000, maxPages: 3 });
   let crawl: CrawlResult;
   try {

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { jsonErr, jsonOk, rateLimit, clientIp } from '@/lib/api';
 import { getSiteScanEvents, getSiteScanState } from '@/lib/site/store';
+import { isScanId } from '@/lib/site/identity';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,7 @@ export async function GET(
     if (!rate.allowed) return jsonErr('Too many status checks. Please wait a moment.', 429);
 
     const { scanId } = await context.params;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId)) {
+    if (!isScanId(scanId)) {
       return jsonErr('Invalid scan identifier.', 400);
     }
     const scan = await getSiteScanState(scanId) as Record<string, unknown> | null;

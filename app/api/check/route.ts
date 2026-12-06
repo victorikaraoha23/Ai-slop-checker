@@ -3,6 +3,7 @@ import { getOpenRouterConfig } from '@/lib/env';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
+import { siteHostLabel } from '@/lib/site/identity';
 import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
     if (!rate.allowed) return jsonErr('Too many checks right now. Try again in a minute.', 429);
     const body = await readJson(req);
     const url = normalizeUrl(asString(body.url, 2048));
-    const host = new URL(url).hostname.replace(/^www\./, '');
+    const host = siteHostLabel(new URL(url).hostname);
     const { html, text, title } = await fetchHtml(url);
     const { findings, goodMarks } = analyzeHtml(html, text);
     const score = scoreFindings(findings);
