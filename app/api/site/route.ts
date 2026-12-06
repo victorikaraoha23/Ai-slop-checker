@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     } catch (error) {
       return jsonErr(error instanceof Error ? error.message : 'Enter a valid public website URL.', 400);
     }
-    const host = new URL(url).hostname.replace(/^www\./, '');
+    const host = siteHostLabel(new URL(url).hostname);
 
     if (!process.env.DATABASE_URL) {
       return jsonErr('Website scanning is temporarily unavailable. Please try again later.', 503, 'STORAGE_UNAVAILABLE');
