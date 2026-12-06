@@ -81,6 +81,26 @@ test('browser network guard permits only same-host safe requests and robots-allo
     isAllowedBrowserRequest('data:image/png;base64,abc', 'GET', host, robots),
     true,
   );
+  assert.equal(
+    isAllowedBrowserRequest(
+      'https://[2606:4700:4700::1111]/asset.js',
+      'GET',
+      '[2606:4700:4700::1111]',
+      robots,
+    ),
+    true,
+    'equivalent bracketed IPv6 hostnames should match',
+  );
+  assert.equal(
+    isAllowedBrowserRequest(
+      'https://[2606:4700:4700::1111]/asset.js',
+      'GET',
+      '[2606:4700:4700::1001]',
+      robots,
+    ),
+    false,
+    'different IPv6 hosts must remain blocked',
+  );
 });
 
 test('missing Browserless configuration keeps JavaScript pages on static HTML', async () => {
