@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts tests/report.test.ts tests/site-identity.test.ts",
+    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts tests/report.test.ts tests/site-identity.test.ts tests/ai-analysis.test.ts",
     "test:e2e": "playwright test",
     "test:all": "npm test && npm run test:e2e",
     "security:check": "npm audit --audit-level=high",
