@@ -9,27 +9,9 @@ import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
 import { readBoundedJsonResponse } from '@/lib/api';
 import { siteHostLabel } from './identity';
+import type { SiteScanReport } from './contracts';
 
-export interface SiteScanReport {
-  data: {
-    host: string;
-    url: string;
-    site: { builders: ReturnType<typeof detectBuilders>; verdict: string };
-    design: { score: number; findings: ReturnType<typeof aggregatePageAudits>['findings']; goodMarks: ReturnType<typeof aggregatePageAudits>['goodMarks'] };
-    text: ReturnType<typeof analyzeText> | null;
-    aiAnalysis: string | null;
-    plan: ReturnType<typeof recommendations>;
-    crawl: {
-      discovered: number; scanned: number; failed: number; skipped: number;
-      coverage: number; complete: boolean; robotsTxt: CrawlResult['robotsTxt'];
-      limits: CrawlResult['limits'];
-      rendering: CrawlResult['rendering'];
-      pages: Array<{ url: string; depth: number; status: string; title?: string; error?: string; rendered?: boolean; renderError?: string }>;
-    };
-    checkedAt: string;
-  };
-  pageAudits: PageAudit[];
-}
+
 
 function mainContent(html: string, maxLength = 20_000): string {
   return extractVisibleText(html, { excludeNavigation: true, maxLength });
