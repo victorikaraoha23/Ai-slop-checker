@@ -13,6 +13,17 @@ test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
   assert.equal(normalizePageUrl('http://example.com:8080/', base), null);
   assert.equal(normalizePageUrl('javascript:alert(1)', base), null);
   assert.equal(normalizePageUrl('https://user:pass@example.com/', base), null);
+  const ipv6Base = new URL('https://[2606:4700:4700::1111]/');
+  assert.equal(
+    normalizePageUrl('/about', ipv6Base)?.toString(),
+    'https://[2606:4700:4700::1111]/about',
+    'same IPv6 hostname remains in scope',
+  );
+  assert.equal(
+    normalizePageUrl('https://[2606:4700:4700::1001]/about', ipv6Base),
+    null,
+    'different IPv6 hostname is rejected',
+  );
 });
 
 test('crawler limits clamp to finite hard ceilings', () => {
