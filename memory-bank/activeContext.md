@@ -11,9 +11,9 @@
 - Phase 3 error handling and recovery work is merged.
 - Phase 4.1 shared bounded-stream parsing is merged.
 - Phase 4.2 maintainability audit is merged and complete.
-- Phase 4.3 is active; PR #28 separated scan contracts and AI narrative generation, and the next focused extraction is distributed rate limiting.
+- Phase 4.3 is active; PR #28 separated scan contracts and AI narrative generation, PR #29 extracted rate limiting, and the current focused extraction separates browser-rendering utilities from Browserless lifecycle orchestration.
 - Phase 4.2 dependency, repository, and source-level maintainability audit is merged and complete (PRs #22–#27). Phase 4.3 module-boundary refactoring is in progress; PR #28 separated shared scan contracts and optional AI narrative generation.
-- Recent cleanup PRs #22–#27 are merged. PR #28 is also merged; it extracted shared scan contracts and optional AI narrative generation. Current work isolates distributed rate limiting from the shared API facade.
+- Recent cleanup PRs #22–#27 are merged. PR #28 is also merged; it extracted shared scan contracts and optional AI narrative generation. Current work separates pure rendering utilities (shell detection, deadline enforcement, and bounded HTML serialization) from Browserless session lifecycle orchestration.
 - Current engineering policy: work on `Update`, open focused PRs against `main`, wait for all checks, and merge only after the user explicitly asks. Do not deploy production or change production configuration without authorization.
 
 ## Known limitations / follow-ups

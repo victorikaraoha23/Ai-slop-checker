@@ -20,7 +20,7 @@
 - Phase 3 — Error Management and Recovery — merged to main.
 - Phase 4.1 — shared bounded API stream parsing and streamed-body size regression coverage — merged to main.
 - Phase 4.2 — dependency, repository, and source-level maintainability audit — merged and complete (PRs #22–#27).
-- Phase 4.3 — module boundaries and shared architecture — in progress; PR #28 extracted shared scan contracts and optional AI narrative generation.
+- Phase 4.3 — module boundaries and shared architecture — in progress; PR #28 extracted shared scan contracts and optional AI narrative generation, PR #29 extracted rate limiting, and the current change separates browser-rendering utilities from Browserless lifecycle orchestration.
 - Production deployment and production configuration changes require explicit user authorization.
 
 ## Initial scaffold verification (historical)
@@ -69,4 +69,5 @@
 ## 2026-12-06 — Phase 4.3 active
 - PR #28 separated the shared site scan report contract from the runner and extracted optional AI narrative generation; merged after full CI passed.
 - Extracted fixed-window rate limiting into `lib/rate-limit.ts`; the shared API module re-exports the same function and result type to preserve existing route imports. Existing API regression coverage continues to exercise the facade and local fallback.
+- Current browser-rendering refactor moves JavaScript-shell detection, render deadline helpers, and bounded DOM serialization into `lib/site/render-utils.ts`; Browserless connection, context, navigation, request policy, and shutdown remain in `render.ts`.
 - Production deployment and production configuration remain unchanged.

@@ -1,6 +1,7 @@
 import { analyzeHtml } from '@/lib/analyze';
 import { crawlWebsite, type CrawlResult } from './crawl';
-import { createSafeBrowserRenderer, isJavascriptShell } from './render';
+import { createSafeBrowserRenderer } from './render';
+import { isJavascriptShell } from './render-utils';
 import { aggregatePageAudits, type PageAudit } from './report';
 import { detectBuilders, siteVerdict } from './fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
