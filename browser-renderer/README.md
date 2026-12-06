@@ -17,14 +17,9 @@ Requirements: a Linux host with Docker Compose, at least 1 GB of memory availabl
 
 Do not commit the .env file or put the bearer token in a NEXT_PUBLIC_ variable. Restrict the renderer hostname at the host firewall to the extent practical. The service must not be exposed without its bearer token.
 
-## Configure Vercel
+## Integration status
 
-Set these server-only variables for Production (and Preview only if you intend to render in Preview):
-
-- `BROWSER_RENDERER_URL=https://renderer.example.com`
-- `BROWSER_RENDERER_TOKEN=<the-same-generated-token>`
-
-Redeploy after setting the variables. The application keeps static HTML as its fallback if the isolated renderer is not configured or temporarily unavailable.
+This renderer is not the application's active provider. The application currently uses Browserless CDP; it does not read `BROWSER_RENDERER_URL` or `BROWSER_RENDERER_TOKEN`. Deploying this container alone will not change application behavior. Re-integrate and test an authenticated client in `lib/site/render.ts` before configuring any Vercel variables or routing production scans to this service. Keep the Browserless path unchanged until that alternative has passed the full security and integration suite.
 
 ## Security controls
 

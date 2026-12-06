@@ -16,7 +16,7 @@ It is not an AI-authorship detector. Generic phrases, writing rhythm, vocabulary
 - **Queue:** Upstash QStash delivers production scan jobs and retries failed deliveries.
 - **Rate limiting:** Upstash Redis REST API provides distributed rate limiting. Production and Preview fail closed if it is unavailable.
 - **Static crawling:** A bounded same-host crawler uses the shared SSRF-safe fetcher, validates redirects, observes robots.txt, and discovers URLs through internal links and sitemaps.
-- **Rendering:** Optional Browserless shared-fleet Chromium through Playwright CDP. It is disabled until BROWSERLESS_TOKEN is configured; when unavailable, the crawler retains static HTML. Browserless does not expose socket-level IP pinning, unlike the separate hardened renderer implementation retained in the repository.
+- **Rendering:** Optional Browserless shared-fleet Chromium through Playwright CDP. A server-only token is configured in Production, but successful live CDP use has not yet been verified. When Browserless is unavailable or unconfigured, the crawler retains static HTML. Browserless does not expose socket-level IP pinning, unlike the separate hardened renderer implementation retained in the repository.
 - **Analysis:** Deterministic HTML/content checks, builder fingerprints, writing-style analysis, finding aggregation, recommendations, and optional OpenRouter explanation.
 - **Observability:** Scan lifecycle events are persisted in Neon and structured logs are emitted by the application.
 
@@ -134,8 +134,8 @@ Implemented initial capabilities:
 - Optional AI explanation of website findings.
 
 Not yet complete or not yet validated as comprehensive capabilities:
-- Browserless production configuration and live CDP verification; adversarial SSRF/DNS-rebinding verification of the remote browser egress boundary.
-- Production verification of Browserless configuration and remote-browser egress behavior.
+- Verify a real Browserless CDP session with a controlled test target; the Production token is configured, but runtime invocation has not yet been confirmed.
+- Adversarial SSRF/DNS-rebinding verification of the remote browser egress boundary.
 - Host-level renderer egress firewalling and operational monitoring.
 - Resumable, checkpointed multi-batch crawling for large websites.
 - Comprehensive technical SEO and indexability checks.
@@ -165,7 +165,7 @@ Do not introduce another database, queue, backend framework, Kubernetes, Kafka, 
 ## 9. Approved evolution path
 
 1. Stabilize scan lifecycle transitions, report aggregation, and documentation.
-2. Configure Browserless with a server-only token and verify a real CDP session without running customer scans.
+2. Verify the configured Browserless token by opening a controlled CDP session and exercising the rendering path with a controlled test target.
 3. Perform adversarial SSRF/DNS-rebinding tests against Browserless. If the managed-browser trust boundary is unacceptable, deploy the retained self-hosted renderer to a Docker-capable host with HTTPS, bearer authentication, and host egress controls.
 4. Improve crawl checkpoints and resumability before increasing page limits.
 5. Build independent audit engines that emit normalized evidence.
