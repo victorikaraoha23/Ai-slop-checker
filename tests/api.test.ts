@@ -92,6 +92,17 @@ async function main() {
     try { await readJsonStrict(new NextRequest('http://localhost/api/x', { method: 'POST', headers: { 'content-length': '300000' }, body: '{}' })); }
     catch (error) { tooLarge = error instanceof ApiRequestError && error.code === 'BODY_TOO_LARGE' && error.status === 413; }
     check('strict JSON reader identifies oversized bodies', tooLarge);
+    let streamedTooLarge = false;
+    try {
+      await readJsonStrict(new NextRequest('http://localhost/api/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ value: 'x'.repeat(270_000) }),
+      }));
+    } catch (error) {
+      streamedTooLarge = error instanceof ApiRequestError && error.code === 'BODY_TOO_LARGE' && error.status === 413;
+    }
+    check('strict JSON reader enforces byte limit when content-length is absent', streamedTooLarge);
   }
 
   console.log('bounded-provider-response');
