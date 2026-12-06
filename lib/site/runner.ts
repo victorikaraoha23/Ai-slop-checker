@@ -8,6 +8,7 @@ import { analyzeText } from '@/lib/text/ensemble';
 import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
 import { readBoundedJsonResponse } from '@/lib/api';
+import { siteHostLabel } from './identity';
 
 export interface SiteScanReport {
   data: {
