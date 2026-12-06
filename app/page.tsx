@@ -176,7 +176,7 @@ export default function HomePage() {
       const progress = liveCounts;
       const currentStage = typeof state.stage === 'string' ? state.stage : 'queued';
       const progressLabel = currentStage === 'crawling'
-        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
+        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(Number(progress.discovered ?? 0), 1) + ' pages'
         : currentStage === 'rendering' ? 'rendering JavaScript page content'
         : currentStage === 'analyzing' ? 'analyzing page evidence'
         : currentStage === 'reporting' ? 'building final report'
