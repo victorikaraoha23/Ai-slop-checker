@@ -7,7 +7,7 @@ import {
 import { extractVisibleText } from '@/lib/html';
 import { getBrowserlessConfig } from '@/lib/env';
 import { resolvePublicAddress } from '@/lib/safe-fetch';
-import { allowedByRobots, isAllowedBrowserRequest } from './robots';
+import { allowedByRobots, isAllowedBrowserRequest, normalizeHostname } from './robots';
 
 const MAX_RENDER_PAGES = 3;
 const MAX_RENDER_HTML_BYTES = 600_000;
@@ -137,7 +137,7 @@ export function createSafeBrowserRenderer(
   } catch {
     config = null;
   }
-  const host = new URL(inputUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = normalizeHostname(new URL(inputUrl).hostname);
   const budget = Math.max(
     1_000,
     Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS),
@@ -216,7 +216,7 @@ export function createSafeBrowserRenderer(
     try {
       const target = new URL(url);
       if (
-        target.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
+        normalizeHostname(target.hostname) !== host ||
         !['http:', 'https:'].includes(target.protocol) ||
         target.username ||
         target.password ||
@@ -354,7 +354,7 @@ export function createSafeBrowserRenderer(
 
       const finalUrl = new URL(page.url());
       if (
-        finalUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '') !== host ||
+        normalizeHostname(finalUrl.hostname) !== host ||
         !['http:', 'https:'].includes(finalUrl.protocol) ||
         finalUrl.username ||
         finalUrl.password ||
