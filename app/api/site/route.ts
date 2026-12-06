@@ -4,6 +4,7 @@ import { apiErrorResponse, jsonErr, jsonOk, normalizeUrl, rateLimit, readJsonStr
 import { createSiteScan, failSiteScan, claimSiteScan, completeSiteScan, setQStashMessageId, updateSiteScanProgress } from '@/lib/site/store';
 import { runSiteScan } from '@/lib/site/runner';
 import { logSiteScanEvent } from '@/lib/site/log';
+import { siteHostLabel } from '@/lib/site/identity';
 
 export const maxDuration = 30;
 
