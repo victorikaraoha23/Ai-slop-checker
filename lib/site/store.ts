@@ -1,6 +1,6 @@
 import { getSiteDatabase } from './db';
 import type { CrawlResult } from './crawl';
-import type { SiteScanReport } from './runner';
+import type { SiteScanReport } from './contracts';
 
 export interface ScanRecord {
   id: string;
