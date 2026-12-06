@@ -19,7 +19,7 @@
 - Production application is deployed at https://ai-slop-checker-five.vercel.app/.
 - Phase 3 — Error Management and Recovery — merged to main.
 - Phase 4.1 — shared bounded API stream parsing and streamed-body size regression coverage — merged to main.
-- Phase 4.2 — dependency and repository audit — in progress; PR #22 refreshes stale project memory documentation and is pending CI.
+- Phase 4.2 — dependency, repository, and source-level maintainability audit — completed in code; final consolidation PR #27 is open with full CI passing and awaits the user's merge decision.
 - Production deployment and production configuration changes require explicit user authorization.
 
 ## Initial scaffold verification (historical)
@@ -58,5 +58,8 @@
 - PR #19 redesigned scan progress and audit report experience; merged and deployed after browser tests, TypeScript, ESLint, and production build passed.
 - PR #20 hardened API errors, request parsing, polling recovery, and user-safe failure handling; merged after CI passed.
 - PR #21 centralized bounded API stream reading and added regression coverage for oversized streamed JSON without Content-Length; merged after the full CI pipeline passed.
-- Phase 4.2 audit found stale memory-bank files that still described the original prototype, old framework/runtime versions, no persistence, and a pending first deployment. These documents are being reconciled with the current architecture.
-- Root `tsx` is invoked by test scripts and is a candidate for `devDependencies`; the separately packaged `browser-renderer` uses `tsx` at runtime and must keep it in its own production dependencies.
+- Phase 4.2 audit reconciled prototype-era documentation with the deployed Next.js 16 / React 19 / Node 22 architecture and current Neon, QStash, Redis, Browserless, and OpenRouter integrations.
+- Root `tsx` was moved to `devDependencies`; the isolated `browser-renderer` retains `tsx` as a runtime dependency in its separate package.
+- Removed an unused duplicate npm audit alias while retaining `security:check`; corrected Browserless and self-hosted renderer documentation so it does not claim unverified runtime use or equivalent socket-level IP pinning.
+- Centralized hostname normalization across crawler and renderer boundaries, then centralized public host-label normalization and scan UUID validation across API/report routes. Added IPv6 and site-identity regression tests.
+- PRs #22–#26 are merged. PR #27 consolidates the final source-level helpers and tests; all application, renderer integration, production-build, browser E2E, dependency and security checks passed. Production deployment and environment configuration were not changed.
