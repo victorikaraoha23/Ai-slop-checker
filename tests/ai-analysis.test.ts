@@ -29,10 +29,10 @@ test('AI narrative uses bounded provider output and configured credentials', asy
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
   process.env.OPENROUTER_MODEL = 'test/provider-model';
   let authorization = '';
-  let requestBody: Record<string, unknown> | null = null;
+  const requestBodies: Record<string, unknown>[] = [];
   globalThis.fetch = (async (_input, init) => {
     authorization = new Headers(init?.headers).get('authorization') ?? '';
-    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
     return new Response(JSON.stringify({
       choices: [{ message: { content: '  ' + 'A'.repeat(2_000) + '  ' } }],
     }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -40,7 +40,7 @@ test('AI narrative uses bounded provider output and configured credentials', asy
   try {
     const output = await generateAiAnalysis('example.com', 20, [], null, '1 of 1 pages scanned.');
     assert.equal(authorization, 'Bearer test-openrouter-key');
-    assert.equal(requestBody?.model, 'test/provider-model');
+    assert.equal(requestBodies[0]?.model, 'test/provider-model');
     assert.equal(output?.length, 1_800);
   } finally {
     globalThis.fetch = originalFetch;
