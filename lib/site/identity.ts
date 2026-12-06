@@ -1,6 +1,6 @@
 /** Canonical public host label used in scan reports and API responses. */
 export function siteHostLabel(hostname: string): string {
-  return hostname.replace(/^www\\./, '');
+  return hostname.replace(/^www\./, '');
 }
 
 /** Accept UUIDs generated for persisted site scans, including future UUID versions. */
