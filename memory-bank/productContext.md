@@ -1,24 +1,27 @@
 # Product Context
 
 ## Problem
-AI site generators ship recognizable defaults: purple gradients, Inter/Geist
-type, pill badges over centered heroes, "delve / unlock / seamless" copy,
-shadcn card grids, blurred blobs. People want a fun way to check their site.
 
-## How it should work
-1. User picks **Link** or **Screenshot** tab.
-2. Link: backend fetches readable markup through a text proxy
-   (`r.jina.ai`), runs ~20 heuristic detectors across framework / type /
-   color / copy / layout / imagery, scores 0–100, returns findings +
-   screenshot preview URL (thum.io).
-3. Screenshot: browser downsamples the image on canvas, measures palette
-   dominance, saturation, white/dark ratios, corner transparency.
-4. Results show verdict badge, top roasts, "fix one thing" tip, itemized
-   receipt, evidence list, good-marks section.
-5. Optional AI critic (`/api/roast`) adds a 1–2 sentence second opinion.
+Website owners need practical, evidence-backed feedback about the quality, structure, discoverability, and clarity of their websites. AI-generated site patterns can be one observable signal, but no single design or writing pattern proves AI authorship.
 
-## UX notes
-- Playful, editorial tone; paper background (#f7f7f4), ink text, pink accent.
-- Instrument panel animates drifting gradient blobs until a result lands.
-- Log lines stream detector hits like lab equipment.
-- Mobile: hero stacks, result columns stack.
+## User experience
+
+1. Users can submit a website URL, text, a document, or a screenshot.
+2. Website scans discover and inspect a bounded set of same-host pages, respecting robots.txt and execution limits.
+3. The report presents findings, evidence, affected-page prevalence, coverage, and prioritized recommendations.
+4. Text and document modes analyze writing-style signals with an experimental heuristic ensemble.
+5. Screenshot mode analyzes visual signals client-side.
+6. Optional AI explanation can clarify supplied evidence but must not invent findings.
+
+## Product principles
+
+- Evidence before verdicts: show what was observed and where.
+- Explain uncertainty: scores are heuristic indexes, not probabilities or proof of AI authorship.
+- Coverage transparency: disclose scanned, failed, skipped, and undiscovered scope where available.
+- Actionability: recommendations should map to specific findings and practical fixes.
+- Safe by design: bound user input, outbound requests, crawl work, provider responses, and retention.
+- Preserve a playful forensic-lab identity without making unsupported accusations.
+
+## Current limitations
+
+The website scanner currently provides an initial set of HTML and content checks. Comprehensive AEO, structured-data validation, accessibility, Core Web Vitals, security-header analysis, pricing intelligence, conversion analysis, competitor analysis, and automated remediation are not complete capabilities. Refer to `README.md` and `docs/architecture.md` for current scope and operating limits.
