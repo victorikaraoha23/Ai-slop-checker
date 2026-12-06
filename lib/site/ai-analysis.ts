@@ -18,7 +18,7 @@ export async function generateAiAnalysis(
   try {
     const evidence = findings.slice(0, 8)
       .map((finding) => finding.title + ' (found on ' + finding.affectedPages + ' pages): ' + finding.note)
-      .join('\\n');
+      .join('\n');
     const copy = text
       ? 'Experimental writing-style index: ' + text.verdict + ', ' + text.score + '/100 (always low confidence; not an authorship probability).'
       : 'No meaningful copy sample.';
@@ -40,7 +40,7 @@ export async function generateAiAnalysis(
           },
           {
             role: 'user',
-            content: 'Site: ' + host + '\\nObservable issue score: ' + score + '/100\\nCoverage: ' + coverage + '\\n' + copy + '\\nEvidence:\\n' + (evidence || 'No scored design/content findings.'),
+            content: 'Site: ' + host + '\nObservable issue score: ' + score + '/100\nCoverage: ' + coverage + '\n' + copy + '\nEvidence:\n' + (evidence || 'No scored design/content findings.'),
           },
         ],
         temperature: 0.2,
