@@ -27,6 +27,27 @@ const CAP = 'A closer look at the structure, content and visual signals found ac
 const SITE_SCAN_STORAGE_KEY = 'slopcheck:active-site-scan';
 const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
+async function readApiEnvelope(response: Response): Promise<Record<string, unknown>> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    throw new Error('The scan service returned an unexpected response. Please try again.');
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('The scan service returned an unreadable response. Please retry.');
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('The scan service returned an invalid response. Please retry.');
+  }
+  return payload as Record<string, unknown>;
+}
+
+function apiMessage(payload: Record<string, unknown>, fallback: string): string {
+  return typeof payload.error === 'string' && payload.error.trim() ? payload.error : fallback;
+}
+
 export default function HomePage() {
   const [tab, setTab] = useState<Tab>('site');
   const [theme, setTheme] = useState<Theme>('light');
@@ -120,15 +141,19 @@ export default function HomePage() {
         saveActiveScan(null);
         throw new Error('This saved scan is no longer available. Start a new scan.');
       }
-      const statusData = await statusResponse.json();
-      if (!statusResponse.ok || !statusData?.ok) {
-        throw new Error(statusData?.error ?? 'Could not retrieve scan progress.');
+      const statusData = await readApiEnvelope(statusResponse);
+      if (!statusResponse.ok || statusData.ok !== true) {
+        throw new Error(apiMessage(statusData, 'Could not retrieve scan progress.'));
       }
-      const state = statusData.data;
-      const liveCounts = state.progress ?? {};
+      const rawState = statusData.data;
+      if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+        throw new Error('The scan service returned incomplete progress data. Retry tracking or resume the scan.');
+      }
+      const state = rawState as Record<string, unknown>;
+      const liveCounts = state.progress && typeof state.progress === 'object' ? state.progress as Record<string, unknown> : {};
       setScanProgress({
-        status: state.status,
-        stage: state.stage ?? state.status,
+        status: state.status === 'queued' || state.status === 'running' || state.status === 'completed' || state.status === 'failed' ? state.status : 'running',
+        stage: typeof state.stage === 'string' ? state.stage : typeof state.status === 'string' ? state.status : 'running',
         discovered: Number(liveCounts.discovered ?? 0),
         scanned: Number(liveCounts.scanned ?? 0),
         failed: Number(liveCounts.failed ?? 0),
@@ -139,19 +164,24 @@ export default function HomePage() {
         ) : [],
         createdAt: typeof state.createdAt === 'string' ? state.createdAt : undefined,
       });
-      if (state.status === 'completed' && state.report) return state.report;
+      if (state.status === 'completed' && state.report && typeof state.report === 'object') return state.report as NonNullable<Parameters<typeof SiteReport>[0]['report']>;
+      if (state.status === 'completed') {
+        saveActiveScan(null);
+        throw new Error('The scan finished but its report was unavailable. Start a fresh scan.');
+      }
       if (state.status === 'failed') {
         saveActiveScan(null);
-        throw new Error(state.error ?? 'The website scan failed.');
+        throw new Error(typeof state.error === 'string' && state.error ? state.error : 'The website scan failed. Please try again.');
       }
-      const progress = state.progress ?? {};
-      const progressLabel = state.stage === 'crawling'
-        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(progress.discovered ?? 0, 1) + ' pages'
-        : state.stage === 'rendering' ? 'rendering JavaScript page content'
-        : state.stage === 'analyzing' ? 'analyzing page evidence'
-        : state.stage === 'reporting' ? 'building final report'
-        : state.stage === 'retrying' ? 'retrying scan worker'
-        : 'scan ' + (state.stage ?? 'queued');
+      const progress = liveCounts;
+      const currentStage = typeof state.stage === 'string' ? state.stage : 'queued';
+      const progressLabel = currentStage === 'crawling'
+        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(Number(progress.discovered ?? 0), 1) + ' pages'
+        : currentStage === 'rendering' ? 'rendering JavaScript page content'
+        : currentStage === 'analyzing' ? 'analyzing page evidence'
+        : currentStage === 'reporting' ? 'building final report'
+        : currentStage === 'retrying' ? 'retrying scan worker'
+        : 'scan ' + currentStage;
       if (progressLabel !== lastProgress) {
         trace(progressLabel, false);
         lastProgress = progressLabel;
@@ -175,10 +205,11 @@ export default function HomePage() {
     trace('fetching page', false);
     try {
       const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
-      const d = await r.json();
-      if (!r.ok || !d?.ok) throw new Error(d?.error ?? 'Scan failed.');
-      let rep = d.data?.report ?? null;
-      const scanId = d.data?.scanId;
+      const d = await readApiEnvelope(r);
+      if (!r.ok || d.ok !== true) throw new Error(apiMessage(d, 'The scan could not be started. Please try again.'));
+      const responseData = d.data && typeof d.data === 'object' && !Array.isArray(d.data) ? d.data as Record<string, unknown> : {};
+      let rep = responseData.report && typeof responseData.report === 'object' ? responseData.report as NonNullable<Parameters<typeof SiteReport>[0]['report']> : null;
+      const scanId = responseData.scanId;
       if (!rep && typeof scanId === 'string') {
         saveActiveScan(scanId);
         trace('scan queued', false);

@@ -55,13 +55,12 @@ export async function POST(req: NextRequest) {
     logSiteScanEvent('completed', scanId, { durationMs: Date.now() - startedAt, scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
     return NextResponse.json({ ok: true, status: 'completed' });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Background scan failed.';
     if (scanId) logSiteScanEvent('worker_error', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
     if (scanId && leaseToken) {
       try {
         const state = await getSiteScanState(scanId);
         const attempts = Number((state as { attempts?: unknown } | null)?.attempts ?? 1);
-        await failSiteScan(scanId, message, attempts >= 4, leaseToken);
+        await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', attempts >= 4, leaseToken);
       } catch {
         // Let QStash retry; the scan's worker lease expires if persistence is unavailable.
       }

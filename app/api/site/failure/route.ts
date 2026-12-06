@@ -7,7 +7,12 @@ export const runtime = 'nodejs';
 export const maxDuration = 10;
 
 export async function POST(req: NextRequest) {
-  const verification = await verifyQStashRequest(req);
+  let verification: Awaited<ReturnType<typeof verifyQStashRequest>>;
+  try {
+    verification = await verifyQStashRequest(req);
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Could not verify queue delivery.' }, { status: 503 });
+  }
   if (!verification.configured) {
     return NextResponse.json({ ok: false, error: 'Queue signature verification is not configured.' }, { status: 503 });
   }
@@ -20,7 +25,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Invalid scan identifier.' }, { status: 400 });
   }
   try {
-    await failSiteScan(scanId, 'Background scan delivery attempts were exhausted.', true);
+    await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', true);
     logSiteScanEvent('delivery_exhausted', scanId);
     return NextResponse.json({ ok: true, status: 'failed' });
   } catch {

@@ -15,6 +15,19 @@ export interface ApiOk<T> {
 export interface ApiErr {
   ok: false;
   error: string;
+  code?: string;
+}
+
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
+export function apiErrorResponse(error: unknown, fallback = 'The request could not be completed. Please try again.'): NextResponse<ApiErr> {
+  if (error instanceof ApiRequestError) return jsonErr(error.message, error.status, error.code);
+  return jsonErr(fallback, 500, 'INTERNAL_ERROR');
 }
 
 /** Success envelope. `no-store` so nothing is cached at the edge. */
@@ -26,8 +39,8 @@ export function jsonOk<T>(data: T, status = 200): NextResponse<ApiOk<T>> {
 }
 
 /** Error envelope. Message is user-safe (never a stack trace). */
-export function jsonErr(message: string, status = 400): NextResponse<ApiErr> {
-  return NextResponse.json({ ok: false, error: message }, {
+export function jsonErr(message: string, status = 400, code?: string): NextResponse<ApiErr> {
+  return NextResponse.json({ ok: false, error: message, ...(code ? { code } : {}) }, {
     status,
     headers: { 'Cache-Control': 'no-store' },
   });
@@ -64,6 +77,44 @@ export async function readJson(req: NextRequest): Promise<Record<string, unknown
       : {};
   } catch {
     return {};
+  }
+}
+
+/** Parse a bounded JSON request and preserve the reason when input is invalid. */
+export async function readJsonStrict(req: NextRequest): Promise<Record<string, unknown>> {
+  const maxBytes = 256 * 1024;
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new ApiRequestError('The request is too large. Reduce the input and try again.', 413, 'BODY_TOO_LARGE');
+  }
+  if (!req.body) throw new ApiRequestError('A JSON request body is required.', 400, 'MISSING_BODY');
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new ApiRequestError('The request is too large. Reduce the input and try again.', 413, 'BODY_TOO_LARGE');
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    let parsed: unknown;
+    try { parsed = JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { throw new ApiRequestError('The request body must contain valid JSON.', 400, 'INVALID_JSON'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new ApiRequestError('The JSON request body must be an object.', 400, 'INVALID_BODY');
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof ApiRequestError) throw error;
+    throw new ApiRequestError('Could not read the request body. Please try again.', 400, 'UNREADABLE_BODY');
   }
 }
 
