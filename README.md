@@ -4,14 +4,14 @@
 
 - **Live website:** https://ai-slop-checker-five.vercel.app/
 - **Source:** https://github.com/victorikaraoha23/Ai-slop-checker
-- **Status:** The application and bounded persistent website-scan pipeline are deployed. Browserless CDP rendering is implemented behind server-only configuration; it remains disabled until a Browserless token is configured.
+- **Status:** The application and bounded persistent website-scan pipeline are deployed. A server-only Browserless token is configured in Production; a successful live CDP render still needs end-to-end verification, so do not assume JavaScript rendering has been exercised.
 
 ## Current capabilities
 
 | Analysis mode | Implemented capability |
 | --- | --- |
 | Website URL | Persistent asynchronous scans in production; same-host discovery through internal links and sitemaps; robots.txt-aware crawling; bounded page/depth/time limits; HTML/content checks; builder fingerprints; aggregated findings; coverage and page status; prioritized improvement suggestions; optional AI explanation |
-| JavaScript rendering | Optional Browserless-managed Chromium through Playwright CDP. Until BROWSERLESS_TOKEN is configured, scans use static HTML. |
+| JavaScript rendering | Optional Browserless-managed Chromium through Playwright CDP. Production has a configured token, but successful runtime use is not yet verified; static HTML remains the fallback. |
 | Text | Eight-engine heuristic ensemble covering phrase patterns, burstiness, vocabulary, repetition, readability, predictability, structure, and sentiment |
 | Documents | Extracts text from PDF, DOCX, TXT, and Markdown before text analysis |
 | Screenshot | Client-side visual-signal analysis of uploaded screenshots |
