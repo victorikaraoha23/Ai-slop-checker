@@ -3,19 +3,19 @@ import { getOpenRouterConfig } from '@/lib/env';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
-import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 import { siteHostLabel } from '@/lib/site/identity';
+import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
 
 export const maxDuration = 30;
 
 async function fetchHtml(url: string): Promise<{ html: string; text: string; title: string | null }> {
   const { html } = await safeFetchPage(url);
-  const title = html.match(/<title[^>]*>([^<]{1,120})<\\/title>/i)?.[1]?.trim() ?? null;
+  const title = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim() ?? null;
   const text = html
-    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .slice(0, 60000);
   return { html: html.slice(0, 600000), text, title };
 }
@@ -28,7 +28,7 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
   const config = getOpenRouterConfig();
   if (!config) return null;
   try {
-    const evidence = findings.slice(0, 10).map((f) => `${f.title}: ${f.note}`).join('\\\\n');
+    const evidence = findings.slice(0, 10).map((f) => `${f.title}: ${f.note}`).join('\\n');
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(12_000),
@@ -45,7 +45,7 @@ async function generateAiAnalysis(host: string, title: string | null, score: num
             role: 'system',
             content: 'You are an expert web design auditor. Give a concise, evidence-based analysis of whether a website appears machine-generated. Mention the strongest signals, one uncertainty, and the most useful next step. Do not claim certainty from heuristics alone. Return 3 short paragraphs with plain text only.',
           },
-          { role: 'user', content: `Site: ${host}\\\\nTitle: ${title || 'Unknown'}\\\\nHeuristic score: ${score}/100\\\\nEvidence:\\\\n${evidence || 'No suspicious signals detected.'}` },
+          { role: 'user', content: `Site: ${host}\\nTitle: ${title || 'Unknown'}\\nHeuristic score: ${score}/100\\nEvidence:\\n${evidence || 'No suspicious signals detected.'}` },
         ],
         temperature: 0.2,
         max_tokens: 280,
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     if (!rate.allowed) return jsonErr('Too many checks right now. Try again in a minute.', 429);
     const body = await readJson(req);
     const url = normalizeUrl(asString(body.url, 2048));
-    const host = siteHostLabel(new URL(url).hostname);
+    const host = new URL(url).hostname.replace(/^www\./, '');
     const { html, text, title } = await fetchHtml(url);
     const { findings, goodMarks } = analyzeHtml(html, text);
     const score = scoreFindings(findings);
