@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
         }
         logSiteScanEvent('queued', scanId, { messageId: message.messageId });
         return jsonOk({ scanId, status: 'queued' as const }, 202);
-      } catch (error) {
+      } catch {
         await failSiteScan(scanId, 'The scan could not be queued. Please try again.', true);
         return jsonErr('The scan could not be queued. Please try again.', 503, 'QUEUE_PUBLISH_FAILED');
       }
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       await completeSiteScan(scanId, claim.lease_token, report, crawl);
       logSiteScanEvent('completed', scanId, { scanned: crawl.scanned, discovered: crawl.discovered, coverage: crawl.coverage });
       return jsonOk({ scanId, status: 'completed' as const, report: report.data });
-    } catch {
+    } catch (error) {
       await failSiteScan(scanId, 'The website scan could not be completed. Please try again.', true, claim.lease_token);
       logSiteScanEvent('failed', scanId, { errorType: error instanceof Error ? error.name : 'UnknownError' });
       return jsonErr('The website scan could not be completed. Please try again.', 422, 'SCAN_FAILED');
