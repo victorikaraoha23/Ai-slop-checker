@@ -19,7 +19,8 @@
 - Production application is deployed at https://ai-slop-checker-five.vercel.app/.
 - Phase 3 — Error Management and Recovery — merged to main.
 - Phase 4.1 — shared bounded API stream parsing and streamed-body size regression coverage — merged to main.
-- Phase 4.2 — dependency, repository, and source-level maintainability audit — completed in code; final consolidation PR #27 is open with full CI passing and awaits the user's merge decision.
+- Phase 4.2 — dependency, repository, and source-level maintainability audit — merged and complete (PRs #22–#27).
+- Phase 4.3 — module boundaries and shared architecture — in progress; PR #28 extracted shared scan contracts and optional AI narrative generation.
 - Production deployment and production configuration changes require explicit user authorization.
 
 ## Initial scaffold verification (historical)
@@ -62,4 +63,10 @@
 - Root `tsx` was moved to `devDependencies`; the isolated `browser-renderer` retains `tsx` as a runtime dependency in its separate package.
 - Removed an unused duplicate npm audit alias while retaining `security:check`; corrected Browserless and self-hosted renderer documentation so it does not claim unverified runtime use or equivalent socket-level IP pinning.
 - Centralized hostname normalization across crawler and renderer boundaries, then centralized public host-label normalization and scan UUID validation across API/report routes. Added IPv6 and site-identity regression tests.
-- PRs #22–#26 are merged. PR #27 consolidates the final source-level helpers and tests; all application, renderer integration, production-build, browser E2E, dependency and security checks passed. Production deployment and environment configuration were not changed.
+- PRs #22–#26 are merged. PR #27 consolidated the final source-level helpers and tests; it was merged after application, renderer integration, production-build, browser E2E, dependency and security checks passed. PR #28 then separated scan contracts and AI narrative generation. Production deployment and environment configuration were not changed.
+
+
+## 2026-12-06 — Phase 4.3 active
+- PR #28 separated the shared site scan report contract from the runner and extracted optional AI narrative generation; merged after full CI passed.
+- Extracted fixed-window rate limiting into `lib/rate-limit.ts`; the shared API module re-exports the same function and result type to preserve existing route imports. Existing API regression coverage continues to exercise the facade and local fallback.
+- Production deployment and production configuration remain unchanged.
