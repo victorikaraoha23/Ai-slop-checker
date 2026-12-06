@@ -10,8 +10,6 @@ import { siteHostLabel } from './identity';
 import { generateAiAnalysis } from './ai-analysis';
 import type { SiteScanReport } from './contracts';
 
-
-
 function mainContent(html: string, maxLength = 20_000): string {
   return extractVisibleText(html, { excludeNavigation: true, maxLength });
 }
