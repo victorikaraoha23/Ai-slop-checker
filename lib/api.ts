@@ -46,14 +46,16 @@ export function jsonErr(message: string, status = 400, code?: string): NextRespo
   });
 }
 
-/** Parse a bounded JSON body; oversized or malformed input becomes an empty object. */
-export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
-  const maxBytes = 256 * 1024;
-  const contentLength = Number(req.headers.get('content-length') ?? 0);
-  if (contentLength > maxBytes || !req.body) return {};
-  const reader = req.body.getReader();
+/** Read a stream into memory only while it remains below the supplied byte ceiling. */
+async function readBoundedStream(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  onLimitExceeded: () => Error,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -61,16 +63,31 @@ export async function readJson(req: NextRequest): Promise<Record<string, unknown
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
-        return {};
+        throw onLimitExceeded();
       }
       chunks.push(value);
     }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** Parse a bounded JSON body; oversized or malformed input becomes an empty object. */
+export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
+  const maxBytes = 256 * 1024;
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (contentLength > maxBytes || !req.body) return {};
+
+  try {
+    const bytes = await readBoundedStream(req.body, maxBytes, () => new Error('Request body exceeded the size limit.'));
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
     return value && typeof value === 'object' && !Array.isArray(value)
       ? value as Record<string, unknown>
@@ -88,23 +105,10 @@ export async function readJsonStrict(req: NextRequest): Promise<Record<string, u
     throw new ApiRequestError('The request is too large. Reduce the input and try again.', 413, 'BODY_TOO_LARGE');
   }
   if (!req.body) throw new ApiRequestError('A JSON request body is required.', 400, 'MISSING_BODY');
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        throw new ApiRequestError('The request is too large. Reduce the input and try again.', 413, 'BODY_TOO_LARGE');
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const bytes = await readBoundedStream(req.body, maxBytes, () =>
+      new ApiRequestError('The request is too large. Reduce the input and try again.', 413, 'BODY_TOO_LARGE'));
     let parsed: unknown;
     try { parsed = JSON.parse(new TextDecoder().decode(bytes)); }
     catch { throw new ApiRequestError('The request body must contain valid JSON.', 400, 'INVALID_JSON'); }
@@ -123,22 +127,8 @@ export async function readBoundedJsonResponse(response: Response, maxBytes = 64 
   const declared = Number(response.headers.get('content-length') ?? 0);
   if (declared > maxBytes) throw new Error('AI provider response exceeded the size limit.');
   if (!response.body) throw new Error('AI provider returned an empty response.');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      throw new Error('AI provider response exceeded the size limit.');
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const bytes = await readBoundedStream(response.body, maxBytes, () =>
+    new Error('AI provider response exceeded the size limit.'));
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
