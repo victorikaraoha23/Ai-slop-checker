@@ -1,14 +1,13 @@
-import { getOpenRouterConfig } from '@/lib/env';
 import { analyzeHtml } from '@/lib/analyze';
 import { crawlWebsite, type CrawlResult } from './crawl';
 import { createSafeBrowserRenderer, isJavascriptShell } from './render';
-import { aggregatePageAudits, type AggregatedFinding, type PageAudit } from './report';
+import { aggregatePageAudits, type PageAudit } from './report';
 import { detectBuilders, siteVerdict } from './fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
 import { extractVisibleText } from '@/lib/html';
 import { recommendations } from '@/lib/recommend';
-import { readBoundedJsonResponse } from '@/lib/api';
 import { siteHostLabel } from './identity';
+import { generateAiAnalysis } from './ai-analysis';
 import type { SiteScanReport } from './contracts';
 
 
@@ -17,55 +16,6 @@ function mainContent(html: string, maxLength = 20_000): string {
   return extractVisibleText(html, { excludeNavigation: true, maxLength });
 }
 
-async function generateAiAnalysis(
-  host: string,
-  score: number,
-  findings: AggregatedFinding[],
-  text: ReturnType<typeof analyzeText> | null,
-  coverage: string,
-): Promise<string | null> {
-  const config = getOpenRouterConfig();
-  if (!config) return null;
-  try {
-    const evidence = findings.slice(0, 8)
-      .map((finding) => finding.title + ' (found on ' + finding.affectedPages + ' pages): ' + finding.note)
-      .join('\n');
-    const copy = text
-      ? 'Experimental writing-style index: ' + text.verdict + ', ' + text.score + '/100 (always low confidence; not an authorship probability).'
-      : 'No meaningful copy sample.';
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(3_500),
-      headers: {
-        Authorization: 'Bearer ' + config.apiKey,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://ai-slop-checker-five.vercel.app',
-        'X-Title': 'slopcheck',
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are an expert website quality auditor. Write 3 short plain-text paragraphs: an evidence-based conclusion, the strongest observable issues, and one practical next step. Never infer whether content was written by a human or AI. The experimental writing-style index is not an authorship test or probability. Do not use markdown headings. Respect the stated page coverage and do not imply that unscanned pages were audited.',
-          },
-          {
-            role: 'user',
-            content: 'Site: ' + host + '\nObservable issue score: ' + score + '/100\nCoverage: ' + coverage + '\n' + copy + '\nEvidence:\n' + (evidence || 'No scored design/content findings.'),
-          },
-        ],
-        temperature: 0.2,
-        max_tokens: 280,
-      }),
-    });
-    if (!response.ok) return null;
-    const payload = await readBoundedJsonResponse(response) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const output = payload?.choices?.[0]?.message?.content;
-    return typeof output === 'string' && output.trim() ? output.trim().slice(0, 1800) : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function runSiteScan(
   inputUrl: string,
