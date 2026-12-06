@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { getBrowserlessConfig } from '../lib/env';
+import { createSafeBrowserRenderer } from '../lib/site/render';
 import {
-  createSafeBrowserRenderer,
   getBoundedRenderDeadline,
   isJavascriptShell,
   runBeforeDeadline,
   serializePageHtmlWithinLimit,
-} from '../lib/site/render';
+} from '../lib/site/render-utils';
 import { isAllowedBrowserRequest } from '../lib/site/robots';
 
 test('JavaScript shell detection targets empty app roots with scripts', () => {
