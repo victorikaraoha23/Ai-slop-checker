@@ -6,6 +6,7 @@ import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
 import { rateLimit } from '../lib/api';
+import { normalizeUrl, isPrivateHost } from '../lib/api-url';
 import { readBoundedJsonResponse, readJsonStrict, ApiRequestError } from '../lib/api-payload';
 import { analyzeHtml } from '../lib/analyze';
 import { verifyQStashRequest } from '../lib/site/qstash';
@@ -68,6 +69,22 @@ async function main() {
     const unfinished = analyzeHtml('<html><body><main><h1>Launch</h1><p>TODO: replace this with the final product description.</p></main></body></html>');
     check('actual placeholder content remains a scored finding', unfinished.findings.some((f) => f.id === 'copy-placeholder' && f.points > 0));
   }
+  // ---- URL input normalization and private-host guards ----
+  console.log('api-url');
+  {
+    check('URL normalization adds HTTPS to bare domains', normalizeUrl('example.com') === 'https://example.com/');
+    check('URL normalization preserves explicit HTTP(S)', normalizeUrl('http://example.com/path') === 'http://example.com/path');
+    check('private IPv4 ranges are rejected', ['127.0.0.1', '10.0.0.1', '192.168.1.1', '172.20.0.1', '169.254.1.1'].every(isPrivateHost));
+    check('localhost and IPv6 loopback are rejected', isPrivateHost('localhost') && isPrivateHost('::1') && isPrivateHost('[::1]'));
+    check('public hostnames are not classified as private', !isPrivateHost('example.com') && !isPrivateHost('172.15.0.1') && !isPrivateHost('172.32.0.1'));
+    let blocked = false;
+    try { normalizeUrl('http://127.0.0.1/admin'); } catch { blocked = true; }
+    check('URL normalization blocks private network destinations', blocked);
+    let protocolBlocked = false;
+    try { normalizeUrl('ftp://example.com'); } catch { protocolBlocked = true; }
+    check('URL normalization rejects unsupported protocols', protocolBlocked);
+  }
+
   // ---- distributed/local rate-limit contract ----
   console.log('rate-limit');
   {
