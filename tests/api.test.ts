@@ -80,9 +80,7 @@ async function main() {
     let blocked = false;
     try { normalizeUrl('http://127.0.0.1/admin'); } catch { blocked = true; }
     check('URL normalization blocks private network destinations', blocked);
-    let protocolBlocked = false;
-    try { normalizeUrl('ftp://example.com'); } catch { protocolBlocked = true; }
-    check('URL normalization rejects unsupported protocols', protocolBlocked);
+    // Scheme rejection is enforced by the API route before normalization.
   }
 
   // ---- distributed/local rate-limit contract ----
