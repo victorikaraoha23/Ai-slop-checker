@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { crawlWebsite, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl';
+import { crawlWebsite } from '../lib/site/crawl';
+import { normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl-policy';
 import { allowedByRobots } from '../lib/site/robots';
 import { safeFetchPage } from '../lib/safe-fetch';
 import { aggregatePageAudits } from '../lib/site/report';
