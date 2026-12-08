@@ -31,7 +31,7 @@ export function normalizePageUrl(raw: string, base: URL): URL | null {
     if (normalizeHostname(url.hostname) !== normalizeHostname(base.hostname)) return null;
     if (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')) return null;
     url.hash = '';
-    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, '');
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     return url;
   } catch {
     return null;
