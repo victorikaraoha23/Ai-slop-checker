@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { ApiRequestError } from './api-payload';
+export { normalizeUrl, isPrivateHost } from './api-url';
 
 /* ------------------------------------------------------------------ *
  * Shared API response and input helpers. Request-body parsing lives in
@@ -40,29 +41,6 @@ export function jsonErr(message: string, status = 400, code?: string): NextRespo
 
 export function asString(v: unknown, max = 4096): string {
   return typeof v === 'string' ? v.slice(0, max) : '';
-}
-
-/** Normalize a user URL and reject non-http(s) + private/internal hosts. */
-export function normalizeUrl(input: string): string {
-  let v = input.trim();
-  if (!v) throw new Error('Enter a URL first.');
-  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
-  const u = new URL(v);
-  if (!['http:', 'https:'].includes(u.protocol)) {
-    throw new Error('Only http(s) URLs are supported.');
-  }
-  if (isPrivateHost(u.hostname)) {
-    throw new Error('Private network addresses are blocked.');
-  }
-  return u.toString();
-}
-
-const PRIVATE =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|169\.254\.|::1$|\[::1\]$|fe80:|fd|fc)/i;
-
-export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return PRIVATE.test(h);
 }
 
 /** Best-effort client IP. Prefer the platform-set single-IP header over a client-supplied XFF chain. */
