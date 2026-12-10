@@ -1,6 +1,7 @@
 import { getSiteDatabase } from './db';
 import type { CrawlResult } from './crawl';
 import type { SiteScanReport } from './contracts';
+import { buildSiteScanPageRows } from './scan-pages';
 
 export interface ScanRecord {
   id: string;
@@ -146,26 +147,7 @@ export async function completeSiteScan(
   crawl: CrawlResult,
 ): Promise<void> {
   const sql = getSiteDatabase();
-  const pageRows = new Map<string, {
-    page_url: string; depth: number; status: string; title: string | null;
-    error: string | null; links_found: number; findings: unknown[]; good_marks: unknown[];
-  }>();
-  for (const page of crawl.pages) {
-    const audit = report.pageAudits.find((item) => item.url === page.url);
-    const row = {
-      page_url: page.url,
-      depth: page.depth,
-      status: page.status,
-      title: page.title ?? null,
-      error: page.error ?? null,
-      links_found: page.linksFound,
-      findings: audit?.findings ?? [],
-      good_marks: audit?.goodMarks ?? [],
-    };
-    const existing = pageRows.get(page.url);
-    if (!existing || (existing.status !== 'scanned' && row.status === 'scanned')) pageRows.set(page.url, row);
-  }
-  const pages = [...pageRows.values()];
+  const pages = buildSiteScanPageRows(crawl, report);
   const savedPages = await sql`
     WITH completed AS (
       UPDATE site_scans
