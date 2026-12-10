@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/playwright:v1.65.2-noble
 
 WORKDIR /app
 COPY lib/safe-fetch.ts ./lib/safe-fetch.ts
+COPY lib/safe-fetch-ip.ts ./lib/safe-fetch-ip.ts
 COPY lib/site/robots.ts ./lib/site/robots.ts
 COPY lib/site/robots-policy.ts ./lib/site/robots-policy.ts
 
