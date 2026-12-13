@@ -26,10 +26,14 @@ const nextConfig = {
   // `outputFileTracingIncludes` is required because pdf.js dynamically
   // imports its worker (`pdf.worker.mjs`) at runtime — Next's file tracer
   // cannot see that import, so the worker was absent from the deployed
-  // bundle ("Cannot find module .../pdf.worker.mjs imported from .../pdf.mjs").
+  // bundle ("\"Cannot find module .../pdf.worker.mjs imported from .../pdf.mjs\"").
   serverExternalPackages: ['pdfjs-dist', 'mammoth', 'playwright-core'],
   outputFileTracingIncludes: {
     '/api/docs': ['node_modules/pdfjs-dist/**/*'],
+    // Playwright resolves its browser registry through a runtime-computed
+    // package path, which Next's file tracer cannot infer from CDP imports.
+    // Include the small registry file required during module initialization.
+    '/api/site': ['node_modules/playwright-core/browsers.json'],
   },
   async headers() {
     return [
