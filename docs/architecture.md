@@ -74,7 +74,7 @@ Keep domain logic independent of HTTP handlers. Route handlers validate, call ap
 - Accept only validated public HTTP/HTTPS target URLs on standard ports.
 - Restrict browser requests to the submitted hostname, GET/HEAD, standard ports, and robots-allowed paths; validate the final URL.
 - Block service workers and WebSockets, use a fresh context per page, and close the remote browser session after each scan.
-- Bound rendering to three pages per scan, a seven-second overall renderer budget, 3.2 seconds per page, and 600 KB of returned HTML.
+- Bound rendering to three pages per scan, an eleven-second overall renderer budget, 3.2 seconds per page, and 600 KB of returned HTML.
 - Check DNS before and after rendering and reject observed address changes within a scan.
 - Browserless resolves target hostnames inside its own network. The application cannot pin its remote outbound socket to the IP resolved by Vercel. These controls reduce exposure but do not eliminate DNS-rebinding/SSRF risk.
 - Keep the static crawler's socket-level IP pinning unchanged. Do not describe Browserless rendering as providing the same protection.

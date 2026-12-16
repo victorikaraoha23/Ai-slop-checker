@@ -26,7 +26,7 @@ export async function runSiteScan(
   includeText = true,
 ): Promise<{ report: SiteScanReport; crawl: CrawlResult }> {
   const host = siteHostLabel(new URL(inputUrl).hostname);
-  const renderer = createSafeBrowserRenderer(inputUrl, { maxDurationMs: 7_000, maxPages: 3 });
+  const renderer = createSafeBrowserRenderer(inputUrl, { maxDurationMs: 11_000, maxPages: 3 });
   let crawl: CrawlResult;
   try {
     crawl = await crawlWebsite(inputUrl, {

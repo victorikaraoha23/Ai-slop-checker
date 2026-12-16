@@ -308,7 +308,8 @@ test('Browserless CDP connection renders and closes the remote browser', async (
           assert.equal(parsed.hostname, 'production-lon.browserless.io');
           assert.equal(parsed.searchParams.get('token'), 'x'.repeat(32));
           assert.equal(parsed.searchParams.get('timeout'), '120000');
-          assert.ok((options?.timeout ?? 0) <= 2_500);
+          assert.ok((options?.timeout ?? 0) <= 5_000);
+          assert.ok((options?.timeout ?? 0) >= 4_000);
           calls.push('cdp-connect');
           return browser as never;
         }) as never,
