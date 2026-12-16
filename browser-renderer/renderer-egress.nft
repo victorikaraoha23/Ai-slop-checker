@@ -4,8 +4,8 @@ table inet ai_slop_renderer {
 
     # Permit replies to host-initiated reverse-proxy connections, but never
     # allow the renderer to initiate connections to host-local services.
-    iifname "br-aislop-renderer" ct state established,related accept
-    iifname "br-aislop-renderer" drop
+    iifname "br-aislop-rend" ct state established,related accept
+    iifname "br-aislop-rend" drop
   }
 
   chain forward {
@@ -13,7 +13,7 @@ table inet ai_slop_renderer {
 
     # Deny non-public and special-purpose destinations before the established
     # rule so previously-created flows cannot retain access after installation.
-    iifname "br-aislop-renderer" ip daddr {
+    iifname "br-aislop-rend" ip daddr {
       0.0.0.0/8,
       10.0.0.0/8,
       100.64.0.0/10,
@@ -35,7 +35,7 @@ table inet ai_slop_renderer {
       255.255.255.255
     } drop
 
-    iifname "br-aislop-renderer" ip6 daddr {
+    iifname "br-aislop-rend" ip6 daddr {
       ::/128,
       ::1/128,
       ::ffff:0:0/96,
@@ -51,8 +51,8 @@ table inet ai_slop_renderer {
       ff00::/8
     } drop
 
-    iifname "br-aislop-renderer" ct state established,related accept
-    iifname "br-aislop-renderer" tcp dport { 80, 443 } accept
-    iifname "br-aislop-renderer" drop
+    iifname "br-aislop-rend" ct state established,related accept
+    iifname "br-aislop-rend" tcp dport { 80, 443 } accept
+    iifname "br-aislop-rend" drop
   }
 }
