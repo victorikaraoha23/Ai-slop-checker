@@ -32,6 +32,24 @@ test('renderer rejects private, loopback, mismatched, and non-standard targets',
   assert.throws(() => validateRenderInput({ ...validInput, host: 'metadata.internal', url: 'https://metadata.internal/' }));
 });
 
+
+test('renderer rejects malformed URLs, unsafe schemes, credentials, and host confusion', () => {
+  for (const url of [
+    'file:///etc/passwd',
+    'ftp://example.com/resource',
+    'http://example.com:8080/',
+    'https://user@example.com/',
+    'https://example.com@127.0.0.1/',
+    'https://127.0.0.1/',
+    'https://[::1]/',
+    'https://169.254.169.254/latest/meta-data/',
+  ]) {
+    assert.throws(() => validateRenderInput({ ...validInput, url }));
+  }
+  assert.throws(() => validateRenderInput({ ...validInput, url: 'not a URL' }));
+  assert.throws(() => validateRenderInput({ ...validInput, host: 'example.com.' }));
+});
+
 test('browser requests are constrained by host, method, port, and robots rules', () => {
   assert.equal(browserRequestAllowed('https://example.com/app.js', 'GET', 'example.com', validInput.robotsTxt), true);
   assert.equal(browserRequestAllowed('https://example.com/private/data', 'GET', 'example.com', validInput.robotsTxt), false);
@@ -39,6 +57,11 @@ test('browser requests are constrained by host, method, port, and robots rules',
   assert.equal(browserRequestAllowed('http://127.0.0.1/admin', 'GET', 'example.com', validInput.robotsTxt), false);
   assert.equal(browserRequestAllowed('https://example.com/api/write', 'POST', 'example.com', validInput.robotsTxt), false);
   assert.equal(browserRequestAllowed('https://example.com:8443/app.js', 'GET', 'example.com', validInput.robotsTxt), false);
+  assert.equal(browserRequestAllowed('https://example.com@127.0.0.1/admin', 'GET', 'example.com', validInput.robotsTxt), false);
+  assert.equal(browserRequestAllowed('https://93.184.216.34/app.js', 'GET', 'example.com', validInput.robotsTxt), false);
+  assert.equal(browserRequestAllowed('ftp://example.com/app.js', 'GET', 'example.com', validInput.robotsTxt), false);
+  assert.equal(browserRequestAllowed('https://example.com/app.js', 'PUT', 'example.com', validInput.robotsTxt), false);
+  assert.equal(browserRequestAllowed('https://example.com/private/data', 'HEAD', 'example.com', validInput.robotsTxt), false);
 });
 
 test('browser DNS rules pin the requested hostname and fail closed for other names', () => {
