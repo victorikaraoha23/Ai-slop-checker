@@ -17,8 +17,8 @@ case "${1:-}" in
     echo "Renderer nftables rules are syntactically valid."
     ;;
   apply)
-    if [[ ! -d /sys/class/net/br-aislop-renderer ]]; then
-      echo "Docker bridge br-aislop-renderer does not exist. Start the renderer Compose project first." >&2
+    if [[ ! -d /sys/class/net/br-aislop-rend ]]; then
+      echo "Docker bridge br-aislop-rend does not exist. Start the renderer Compose project first." >&2
       exit 1
     fi
     if [[ "$(id -u)" -ne 0 ]]; then
