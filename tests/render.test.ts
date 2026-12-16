@@ -381,6 +381,8 @@ test('Browserless connection failures retain static HTML and do not leak credent
   } finally {
     if (previousToken === undefined) delete process.env.BROWSERLESS_TOKEN;
     else process.env.BROWSERLESS_TOKEN = previousToken;
+    if (previousUnsafeOptIn === undefined) delete process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+    else process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = previousUnsafeOptIn;
   }
 });
 
