@@ -11,7 +11,7 @@ Requirements: a dedicated Linux host with Docker Compose v2, nftables, at least 
 1. Generate a private bearer token on the host: `openssl rand -hex 32`.
 2. Create `browser-renderer/.env` with `BROWSER_RENDERER_TOKEN=<generated-token>`.
 3. Create the stopped container and its dedicated bridge: `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml create`. This creates the bridge without starting Chromium.
-4. Install the host firewall policy as root: `sudo bash browser-renderer/renderer-firewall.sh apply`. This requires the Compose-created bridge `br-aislop-renderer` to exist. Do not start the renderer before this step.
+4. Install the host firewall policy as root: `sudo bash browser-renderer/renderer-firewall.sh apply`. This requires the Compose-created bridge `br-aislop-rend` to exist. Do not start the renderer before this step.
 5. Verify the installed policy: `sudo bash browser-renderer/renderer-firewall.sh status`. The policy blocks renderer-initiated connections to host-local services, blocks non-public/special-purpose IPv4 and IPv6 destinations, and permits forwarded TCP egress only on ports 80 and 443. Docker's embedded DNS resolver remains available to containers; direct forwarded DNS and other protocols are not allowed.
 6. Make the firewall policy persistent across host reboots using the host's nftables service or configuration-management system. Reapply it after recreating the Docker network. Do not expose the renderer until the policy is installed and verified.
 7. Start the renderer: `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d`.
