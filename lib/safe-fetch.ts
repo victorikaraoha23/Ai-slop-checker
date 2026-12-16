@@ -2,62 +2,12 @@ import { lookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { isBlockedIpAddress } from './safe-fetch-ip';
+export { isBlockedIpAddress } from './safe-fetch-ip';
 
 const MAX_BYTES = 600_000;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 15_000;
-
-function blockedIpv4(ip: string): boolean {
-  const n = ip.split('.').map(Number);
-  if (n.length !== 4 || n.some((v) => !Number.isInteger(v) || v < 0 || v > 255)) return true;
-  const [a, b, c] = n;
-  return a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 192 && b === 88 && c === 99) ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113);
-}
-
-function ipv6Words(ip: string): number[] | null {
-  let value = ip.toLowerCase().split('%')[0];
-  if (value.includes('.')) {
-    const last = value.slice(value.lastIndexOf(':') + 1);
-    if (isIP(last) !== 4) return null;
-    const octets = last.split('.').map(Number);
-    value = value.slice(0, value.lastIndexOf(':')) + ':' +
-      (((octets[0] << 8) | octets[1]).toString(16)) + ':' +
-      (((octets[2] << 8) | octets[3]).toString(16));
-  }
-  const halves = value.split('::');
-  if (halves.length > 2) return null;
-  const left = halves[0] ? halves[0].split(':') : [];
-  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
-  const missing = 8 - left.length - right.length;
-  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return null;
-  const parts = [...left, ...Array(missing).fill('0'), ...right];
-  if (parts.length !== 8 || parts.some((p) => !/^[0-9a-f]{1,4}$/.test(p))) return null;
-  return parts.map((p) => parseInt(p, 16));
-}
-
-export function isBlockedIpAddress(ip: string): boolean {
-  const family = isIP(ip);
-  if (family === 4) return blockedIpv4(ip);
-  if (family !== 6) return true;
-  const w = ipv6Words(ip);
-  if (!w) return true;
-  if (w.slice(0, 5).every((v) => v === 0) && (w[5] === 0xffff)) {
-    return blockedIpv4([w[6] >> 8, w[6] & 255, w[7] >> 8, w[7] & 255].join('.'));
-  }
-  // Only globally-routable unicast IPv6 (2000::/3) is accepted.
-  return (w[0] & 0xe000) !== 0x2000 ||
-    (w[0] === 0x2001 && (w[1] <= 0x01ff || w[1] === 0x0db8)) ||
-    w[0] === 0x2002 ||
-    (w[0] === 0x3fff && (w[1] & 0xf000) === 0);
-}
 
 export async function resolvePublicAddress(hostname: string, timeoutMs = 5000): Promise<{ address: string; family: number }> {
   const host = hostname.replace(/^\[|\]$/g, '');
