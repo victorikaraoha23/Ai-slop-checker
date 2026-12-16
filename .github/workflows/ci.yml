@@ -65,7 +65,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y nftables
           bash -n browser-renderer/renderer-firewall.sh
-          sudo browser-renderer/renderer-firewall.sh check
+          sudo bash browser-renderer/renderer-firewall.sh check
 
       - name: Validate renderer Compose configuration
         run: BROWSER_RENDERER_TOKEN=ci-placeholder-token-with-at-least-32-characters docker compose -f browser-renderer/compose.yml config --quiet
