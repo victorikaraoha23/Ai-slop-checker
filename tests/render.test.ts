@@ -117,8 +117,13 @@ test('missing Browserless configuration keeps JavaScript pages on static HTML', 
 
 test('Browserless config validates token and region', () => {
   assert.equal(getBrowserlessConfig({}), null);
-  assert.deepEqual(
+  assert.equal(
     getBrowserlessConfig({ BROWSERLESS_TOKEN: 'x'.repeat(32) }),
+    null,
+    'a token alone must not enable remote rendering without socket-level DNS pinning',
+  );
+  assert.deepEqual(
+    getBrowserlessConfig({ BROWSERLESS_ALLOW_UNPINNED_EGRESS: 'true', BROWSERLESS_TOKEN: 'x'.repeat(32) }),
     {
       token: 'x'.repeat(32),
       region: 'london',
@@ -127,17 +132,19 @@ test('Browserless config validates token and region', () => {
   );
   assert.equal(
     getBrowserlessConfig({
+      BROWSERLESS_ALLOW_UNPINNED_EGRESS: 'true',
       BROWSERLESS_TOKEN: 'x'.repeat(32),
       BROWSERLESS_REGION: 'amsterdam',
     })?.endpoint,
     'production-ams.browserless.io',
   );
   assert.throws(
-    () => getBrowserlessConfig({ BROWSERLESS_TOKEN: 'short' }),
+    () => getBrowserlessConfig({ BROWSERLESS_ALLOW_UNPINNED_EGRESS: 'true', BROWSERLESS_TOKEN: 'short' }),
     /BROWSERLESS_TOKEN/,
   );
   assert.throws(
     () => getBrowserlessConfig({
+      BROWSERLESS_ALLOW_UNPINNED_EGRESS: 'true',
       BROWSERLESS_TOKEN: 'x'.repeat(32),
       BROWSERLESS_REGION: 'unknown',
     }),
@@ -145,6 +152,7 @@ test('Browserless config validates token and region', () => {
   );
   assert.throws(
     () => getBrowserlessConfig({
+      BROWSERLESS_ALLOW_UNPINNED_EGRESS: 'true',
       BROWSERLESS_TOKEN: 'x'.repeat(32),
       BROWSERLESS_REGION: 'constructor',
     }),
@@ -259,6 +267,8 @@ test('browser operations do not start when the deadline has already elapsed', as
 test('Browserless CDP connection renders and closes the remote browser', async () => {
   const previousToken = process.env.BROWSERLESS_TOKEN;
   const previousRegion = process.env.BROWSERLESS_REGION;
+  const previousUnsafeOptIn = process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+  process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = 'true';
   process.env.BROWSERLESS_TOKEN = 'x'.repeat(32);
   process.env.BROWSERLESS_REGION = 'london';
   const calls: string[] = [];
@@ -333,11 +343,15 @@ test('Browserless CDP connection renders and closes the remote browser', async (
     else process.env.BROWSERLESS_TOKEN = previousToken;
     if (previousRegion === undefined) delete process.env.BROWSERLESS_REGION;
     else process.env.BROWSERLESS_REGION = previousRegion;
+    if (previousUnsafeOptIn === undefined) delete process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+    else process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = previousUnsafeOptIn;
   }
 });
 
 test('Browserless connection failures retain static HTML and do not leak credentials', async () => {
   const previousToken = process.env.BROWSERLESS_TOKEN;
+  const previousUnsafeOptIn = process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+  process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = 'true';
   process.env.BROWSERLESS_TOKEN = 'x'.repeat(32);
   try {
     const renderer = createSafeBrowserRenderer(
@@ -367,12 +381,16 @@ test('Browserless connection failures retain static HTML and do not leak credent
   } finally {
     if (previousToken === undefined) delete process.env.BROWSERLESS_TOKEN;
     else process.env.BROWSERLESS_TOKEN = previousToken;
+    if (previousUnsafeOptIn === undefined) delete process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+    else process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = previousUnsafeOptIn;
   }
 });
 
 
 test('late Browserless CDP connection is closed when renderer shutdown begins', async () => {
   const previousToken = process.env.BROWSERLESS_TOKEN;
+  const previousUnsafeOptIn = process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+  process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = 'true';
   process.env.BROWSERLESS_TOKEN = 'y'.repeat(32);
   let signalConnect!: () => void;
   let resolveConnect!: (browser: unknown) => void;
@@ -413,5 +431,7 @@ test('late Browserless CDP connection is closed when renderer shutdown begins', 
   } finally {
     if (previousToken === undefined) delete process.env.BROWSERLESS_TOKEN;
     else process.env.BROWSERLESS_TOKEN = previousToken;
+    if (previousUnsafeOptIn === undefined) delete process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS;
+    else process.env.BROWSERLESS_ALLOW_UNPINNED_EGRESS = previousUnsafeOptIn;
   }
 });
