@@ -39,7 +39,7 @@ networks:
     name: ai-slop-renderer-egress
     driver: bridge
     driver_opts:
-      com.docker.network.bridge.name: br-aislop-renderer
+      com.docker.network.bridge.name: br-aislop-rend
     enable_ipv6: false
     ipam:
       config:
