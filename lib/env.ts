@@ -30,6 +30,10 @@ const BROWSERLESS_ENDPOINTS = {
 export function getBrowserlessConfig(
   source: Record<string, string | undefined> = process.env,
 ): BrowserlessConfig | null {
+  // Browserless Cloud controls the remote browser's DNS resolution. Our local
+  // DNS validation cannot pin that remote socket, so enabling this integration
+  // requires an explicit acknowledgement of the residual SSRF/rebinding risk.
+  if (source.BROWSERLESS_ALLOW_UNPINNED_EGRESS !== 'true') return null;
   const token = source.BROWSERLESS_TOKEN?.trim();
   if (!token) return null;
   if (token.length < 16 || token.length > 256 || /\s/.test(token))
