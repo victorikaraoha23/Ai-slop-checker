@@ -34,6 +34,8 @@ This renderer is not the application's active provider. The application currentl
 
 The static crawler continues to use socket-level DNS pinning independently. This isolated renderer applies Chromium host-resolver rules to the validated address; keep the service and host firewall patched and retain the adversarial tests in CI.
 
+> **Security status:** Browserless Cloud is not equivalent to this renderer. The application can validate DNS locally, but it cannot pin Browserless Cloud's remote browser socket to that IP. The active Browserless integration is therefore disabled by default. Re-enabling it requires the explicit `BROWSERLESS_ALLOW_UNPINNED_EGRESS=true` acknowledgement and accepts residual SSRF/DNS-rebinding risk. Do not use that opt-in for arbitrary public user-submitted URLs.
+
 ## Operations
 
 Check health at `/health`. Review container logs with `docker compose -f browser-renderer/compose.yml logs --tail=100`. Restart after updates with `docker compose --env-file browser-renderer/.env -f browser-renderer/compose.yml up -d --build`.
