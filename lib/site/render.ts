@@ -11,7 +11,7 @@ import { allowedByRobots, isAllowedBrowserRequest, normalizeHostname } from './r
 import { isJavascriptShell, MAX_RENDER_HTML_BYTES, runBeforeDeadline, serializePageHtmlWithinLimit, getBoundedRenderDeadline } from './render-utils';
 
 const MAX_RENDER_PAGES = 3;
-const DEFAULT_RENDER_BUDGET_MS = 7_000;
+const DEFAULT_RENDER_BUDGET_MS = 11_000;
 const MAX_PAGE_RENDER_MS = 3_200;
 
 export interface RenderPageResult {
@@ -43,7 +43,7 @@ export function createSafeBrowserRenderer(
   const host = normalizeHostname(new URL(inputUrl).hostname);
   const budget = Math.max(
     1_000,
-    Math.min(10_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS),
+    Math.min(12_000, options.maxDurationMs ?? DEFAULT_RENDER_BUDGET_MS),
   );
   const maxPages = Math.max(
     1,
@@ -64,10 +64,11 @@ export function createSafeBrowserRenderer(
     const endpoint = new URL('wss://' + config.endpoint);
     endpoint.searchParams.set('token', config.token);
     // Bound the remote session lifetime. The application-level render deadline
-    // remains much shorter and is enforced independently.
+    // remains much shorter and is enforced independently. Allow up to five seconds
+    // for a cold or queued managed-browser session to establish its CDP socket.
     endpoint.searchParams.set('timeout', '120000');
     const connectedBrowser = await connectOverCDP(endpoint.toString(), {
-      timeout: Math.max(500, Math.min(2_500, timeoutMs)),
+      timeout: Math.max(500, Math.min(5_000, timeoutMs)),
     });
     if (shuttingDown) {
       await connectedBrowser.close().catch(() => undefined);
@@ -152,7 +153,7 @@ export function createSafeBrowserRenderer(
         throw new Error('JavaScript rendering time budget exhausted.');
 
       const activeBrowser = await runBeforeDeadline(
-        () => getBrowser(Math.min(2_000, remaining)),
+        () => getBrowser(Math.min(4_500, remaining)),
         deadline,
         'Browser session setup',
       );
