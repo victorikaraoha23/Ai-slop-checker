@@ -12,6 +12,8 @@ services:
       TMPDIR: /tmp
     ports:
       - "127.0.0.1:8787:8080"
+    networks:
+      - renderer-egress
     init: true
     read_only: true
     tmpfs:
@@ -22,7 +24,6 @@ services:
     security_opt:
       - no-new-privileges:true
       - seccomp:./seccomp_profile.json
-
     healthcheck:
       test:
         - CMD
@@ -32,3 +33,14 @@ services:
       interval: 30s
       timeout: 3s
       retries: 3
+
+networks:
+  renderer-egress:
+    name: ai-slop-renderer-egress
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-aislop-renderer
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.77.0/28
