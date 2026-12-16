@@ -60,6 +60,13 @@ jobs:
       - name: Validate renderer seccomp profile
         run: python -m json.tool browser-renderer/seccomp_profile.json > /dev/null
 
+      - name: Validate renderer firewall policy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nftables
+          bash -n browser-renderer/renderer-firewall.sh
+          sudo bash browser-renderer/renderer-firewall.sh check
+
       - name: Validate renderer Compose configuration
         run: BROWSER_RENDERER_TOKEN=ci-placeholder-token-with-at-least-32-characters docker compose -f browser-renderer/compose.yml config --quiet
 
