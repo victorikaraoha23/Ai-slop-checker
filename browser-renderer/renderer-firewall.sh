@@ -2,6 +2,7 @@
 set -euo pipefail
 
 TABLE="ai_slop_renderer"
+BRIDGE="br-aislop-rend"
 RULES_FILE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/renderer-egress.nft"
 
 usage() {
@@ -11,23 +12,32 @@ usage() {
 
 command -v nft >/dev/null 2>&1 || { echo "nftables (nft) is required" >&2; exit 1; }
 
+# Build one nftables transaction. If a previous policy exists, delete and
+# recreate it in the same atomic batch so a failed replacement preserves it.
+policy_batch() {
+  if nft list table inet "$TABLE" >/dev/null 2>&1; then
+    printf 'delete table inet %s\n' "$TABLE"
+  fi
+  cat "$RULES_FILE"
+}
+
 case "${1:-}" in
   check)
-    nft -c -f "$RULES_FILE"
+    policy_batch | nft -c -f -
     echo "Renderer nftables rules are syntactically valid."
     ;;
   apply)
-    if [[ ! -d /sys/class/net/br-aislop-rend ]]; then
-      echo "Docker bridge br-aislop-rend does not exist. Start the renderer Compose project first." >&2
+    if [[ ! -d "/sys/class/net/$BRIDGE" ]]; then
+      echo "Docker bridge $BRIDGE does not exist. Create the renderer Compose network first." >&2
       exit 1
     fi
     if [[ "$(id -u)" -ne 0 ]]; then
-      echo "Run apply with root privileges (for example: sudo $0 apply)." >&2
+      echo "Run apply with root privileges (for example: sudo bash $0 apply)." >&2
       exit 1
     fi
-    nft delete table inet "$TABLE" 2>/dev/null || true
-    nft -f "$RULES_FILE"
-    echo "Renderer egress policy installed. Verify with: sudo $0 status"
+    policy_batch | nft -c -f -
+    policy_batch | nft -f -
+    echo "Renderer egress policy installed. Verify with: sudo bash $0 status"
     ;;
   remove)
     if [[ "$(id -u)" -ne 0 ]]; then
