@@ -417,7 +417,7 @@ test('late Browserless CDP connection is closed when renderer shutdown begins', 
     const render = renderer.renderPage(
       'https://example.com/',
       '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
-      'User-agent: *\\nAllow: /',
+      'User-agent: *\nAllow: /',
       Date.now() + 6_000,
     );
     await connectStarted;

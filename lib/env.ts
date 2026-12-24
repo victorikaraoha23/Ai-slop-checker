@@ -1,20 +1,27 @@
 /**
  * Centralized, server-only environment access.
  *
- * Optional integrations return null when not configured. Required settings
- * should use explicit getters that fail with a safe, actionable message.
+ * Gateway model configuration is always available with safe defaults; its
+ * rotating Vercel OIDC token is resolved at request time by lib/ai-gateway.
  */
-export interface OpenRouterConfig {
-  apiKey: string;
+export interface AiGatewayConfig {
+  token: string | null;
   model: string;
+  fallbackModel: string;
 }
-export function getOpenRouterConfig(source: NodeJS.ProcessEnv = process.env): OpenRouterConfig | null {
-  const apiKey = source.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) return null;
-  const model = source.OPENROUTER_MODEL?.trim() || 'meta-llama/llama-3.3-70b-instruct:free';
-  if (model.length > 160 || /\s/.test(model)) throw new Error('OPENROUTER_MODEL must be a model identifier without whitespace.');
-  return { apiKey, model };
+
+export function getAiGatewayConfig(source: NodeJS.ProcessEnv = process.env): AiGatewayConfig {
+  const token = source.AI_GATEWAY_API_KEY?.trim() || source.VERCEL_OIDC_TOKEN?.trim() || null;
+  const model = source.AI_GATEWAY_MODEL?.trim() || 'alibaba/qwen3.7-flash';
+  const fallbackModel = source.AI_GATEWAY_FALLBACK_MODEL?.trim() || 'openai/gpt-5-nano';
+  for (const [name, value] of [['AI_GATEWAY_MODEL', model], ['AI_GATEWAY_FALLBACK_MODEL', fallbackModel]] as const) {
+    if (value.length > 160 || !/^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(value)) {
+      throw new Error(name + ' must be a provider/model identifier.');
+    }
+  }
+  return { token, model, fallbackModel };
 }
+
 export interface BrowserlessConfig {
   token: string;
   endpoint: string;

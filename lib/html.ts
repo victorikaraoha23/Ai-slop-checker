@@ -26,7 +26,7 @@ export function isVisibleElement(node: HtmlNode): boolean {
   if (['script', 'style', 'noscript', 'template', 'head'].includes(node.tagName)) return false;
   if (getAttribute(node, 'hidden') !== undefined) return false;
   if (getAttribute(node, 'aria-hidden')?.toLowerCase() === 'true') return false;
-  const style = getAttribute(node, 'style')?.replace(/\\s+/g, '').toLowerCase() ?? '';
+  const style = getAttribute(node, 'style')?.replace(/\s+/g, '').toLowerCase() ?? '';
   if (/display:none|visibility:hidden|content-visibility:hidden/.test(style)) return false;
   return true;
 }
@@ -64,7 +64,7 @@ export function extractVisibleText(source: string, options: { excludeNavigation?
     const tag = node.tagName ?? '';
     const nowHidden = hidden || (Boolean(tag) && (!isVisibleElement(node) || excluded.has(tag)));
     if (node.nodeName === '#text' && !hidden) {
-      const value = (node.value ?? '').replace(/\\s+/g, ' ').trim();
+      const value = (node.value ?? '').replace(/\s+/g, ' ').trim();
       if (value) chunks.push(value);
       return;
     }
@@ -73,5 +73,5 @@ export function extractVisibleText(source: string, options: { excludeNavigation?
   };
 
   collect(document);
-  return chunks.join(' ').replace(/\\s+/g, ' ').trim().slice(0, options.maxLength ?? 60_000);
+  return chunks.join(' ').replace(/\s+/g, ' ').trim().slice(0, options.maxLength ?? 60_000);
 }

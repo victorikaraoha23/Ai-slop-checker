@@ -11,7 +11,7 @@ export function TextLab({ onShare }: { onShare?: (score: number, verdict: string
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [report, setReport] = useState<(TextAnalysis & { mode: string }) | null>(null);
+  const [report, setReport] = useState<(TextAnalysis & { mode: string; aiAnalysis?: string | null; aiAnalysisStatus?: string }) | null>(null);
 
   async function run(mode: 'full' | 'quick') {
     if (text.trim().length < 50) { setError('Paste at least ~50 characters.'); return; }
@@ -39,6 +39,7 @@ export function TextLab({ onShare }: { onShare?: (score: number, verdict: string
           <span className="sr-only">Text to analyze</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8}
             placeholder="Paste the suspect prose here…" />
+          <p className="fine">Text is sent to Vercel AI Gateway for optional review and is not saved to scan history.</p>
         </label>
         <div className="lab-row">
           <span className="count">{words} words</span>
@@ -64,6 +65,7 @@ export function TextLab({ onShare }: { onShare?: (score: number, verdict: string
               <p className="fine">Confidence: {report.confidence} · {report.enginesFlagged}/{report.enginesTotal} engines flagged · {report.wordCount} words</p>
             </div>
           </div>
+          {report.aiAnalysis ? <section className="ai-analysis"><h3 className="report-h">AI writing review</h3><p>{report.aiAnalysis}</p></section> : report.aiAnalysisStatus && report.aiAnalysisStatus !== 'available' ? <p className="fine">{report.aiAnalysisStatus === 'not_configured' ? 'AI writing review is not configured for this deployment.' : 'AI writing review is temporarily unavailable.'} The heuristic analysis is still available.</p> : null}
           <EngineGrid engines={report.engines} />
           <WritingTips engines={report.engines} />
           <Heatmap paragraphs={report.paragraphs} />

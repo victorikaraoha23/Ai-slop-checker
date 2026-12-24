@@ -9,7 +9,7 @@ It is not an AI-authorship detector. Heuristic signals can produce false positiv
 ## Current capabilities
 
 - Website URL: persistent asynchronous scans, same-host discovery through internal links and sitemaps, robots-aware crawling, bounded HTML/content checks, builder fingerprints, aggregated findings, coverage/page status, prioritized suggestions, and optional AI explanation.
-- JavaScript rendering: optional Browserless-managed Chromium through Playwright CDP. Static HTML remains the fallback. Browserless is a separate trust boundary and does not provide socket-level IP pinning.
+- JavaScript rendering: optional static HTML crawling-managed Chromium through Playwright CDP. Static HTML remains the fallback. static HTML crawling is a separate trust boundary and does not provide socket-level IP pinning.
 - Text: eight-engine heuristic ensemble covering phrase patterns, burstiness, vocabulary, repetition, readability, predictability, structure, and sentiment.
 - Documents: PDF, DOCX, TXT, and Markdown text extraction before text analysis.
 - Screenshot: client-side visual-signal analysis; uploaded pixels are analyzed in the browser.
@@ -20,7 +20,7 @@ It is not an AI-authorship detector. Heuristic signals can produce false positiv
 - Neon PostgreSQL stores scan state, lifecycle events, page findings, and report data.
 - Upstash QStash delivers asynchronous website-scan jobs and retries.
 - Upstash Redis REST API provides distributed rate limiting.
-- Optional OpenRouter analysis explains supplied evidence; it is not the source of truth.
+- Optional Vercel AI Gateway analysis explains supplied evidence; it is not the source of truth.
 - The repository retains a hardened self-hosted Chromium renderer as a stricter-egress alternative.
 
 ## Product boundaries and limitations

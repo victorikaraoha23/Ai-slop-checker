@@ -31,9 +31,30 @@ export function normalizePageUrl(raw: string, base: URL): URL | null {
     if (normalizeHostname(url.hostname) !== normalizeHostname(base.hostname)) return null;
     if (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')) return null;
     url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid|_ga|_gl)$/i.test(key)) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
     if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     return url;
   } catch {
     return null;
   }
+}
+
+
+/** Prioritize the pages most useful to a business-site audit within a fixed crawl budget. */
+export function crawlUrlPriority(raw: string): number {
+  let pathname = '';
+  try { pathname = new URL(raw).pathname.toLowerCase(); } catch { return 0; }
+  if (pathname === '/') return 100;
+  if (/\.(?:pdf|png|jpe?g|gif|webp|svg|zip|xml|json|css|js)$/i.test(pathname)) return -100;
+  if (/(?:^|\/)(?:pricing|plans|price|products?|services?|features?|solutions?|compare|demo|book|checkout)(?:\/|$|-)/.test(pathname)) return 80;
+  if (/(?:^|\/)(?:about|company|contact|faq|help|support|customers?|case-studies|testimonials?|reviews?)(?:\/|$|-)/.test(pathname)) return 60;
+  if (/(?:^|\/)(?:docs?|documentation|resources?|integrations?)(?:\/|$|-)/.test(pathname)) return 40;
+  if (/(?:^|\/)(?:blog|news|articles?)(?:\/|$|-)/.test(pathname)) return 20;
+  if (/(?:^|\/)(?:login|signin|sign-in|signup|sign-up|register|cart|account|admin)(?:\/|$|-)/.test(pathname)) return -40;
+  return 0;
 }

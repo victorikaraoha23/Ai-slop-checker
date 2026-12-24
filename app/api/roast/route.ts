@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getOpenRouterConfig } from '@/lib/env';
-import { asString, clientIp, jsonErr, jsonOk, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
+import { generateGatewayText } from '@/lib/ai-gateway';
+import { asString, clientIp, jsonErr, jsonOk, rateLimit, readJson } from '@/lib/api';
 
 export const maxDuration = 30;
 
@@ -19,34 +19,12 @@ export async function POST(req: NextRequest) {
     const host = asString(body.host, 80) || 'this site';
     const score = typeof body.score === 'number' && Number.isFinite(body.score) ? body.score : 0;
 
-    const config = getOpenRouterConfig();
-    if (!config) return jsonOk({ opinion: null, disabled: true });
-
-    const summary = findings.map((f) => `- ${f.title}: ${f.roast}`).join('\n');
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://ai-slop-checker.vercel.app',
-        'X-Title': 'slopcheck',
-      },
-      signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          { role: 'system', content: 'You are a brutally funny design critic writing one or two sentences. Roast the website based on the findings. No preamble, no lists.' },
-          { role: 'user', content: `Site: ${host} (slop score ${score}/100).\n${summary}` },
-        ],
-        max_tokens: 140,
-        temperature: 0.9,
-      }),
-    });
-    if (!res.ok) return jsonOk({ opinion: null, disabled: false });
-    const data = await readBoundedJsonResponse(res) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const content = data?.choices?.[0]?.message?.content;
-    const opinion = typeof content === 'string' ? content.trim().slice(0, 500) || null : null;
-    return jsonOk({ opinion, disabled: false });
+    const summary = findings.map((f) => '- ' + f.title + ': ' + f.roast).join('\n');
+    const result = await generateGatewayText([
+      { role: 'system', content: 'You are a funny but useful website design critic. Write one or two concise sentences based only on the supplied findings. No preamble or lists.' },
+      { role: 'user', content: 'Site: ' + host + ' (observable issue score ' + score + '/100).\n' + summary },
+    ], { timeoutMs: 6_000, maxTokens: 140 });
+    return jsonOk({ opinion: result.content?.slice(0, 500) ?? null, disabled: result.status === 'not_configured' });
   } catch {
     return jsonOk({ opinion: null, disabled: false });
   }

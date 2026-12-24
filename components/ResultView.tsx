@@ -4,7 +4,7 @@ import type { Recommendation } from '@/lib/recommend';
 import { ImprovementPlan } from './Forensics';
 
 export function ResultView({ result, critic, busy, onShare, onReset }: {
-  result: CheckResult & { fix: string; plan: Recommendation[] };
+  result: CheckResult & { fix: string; plan: Recommendation[]; aiAnalysisStatus?: string };
   critic: string | null;
   busy: boolean;
   onShare: () => void;
@@ -22,8 +22,10 @@ export function ResultView({ result, critic, busy, onShare, onReset }: {
         {result.aiAnalysis ? (
           <div className="ai-analysis" aria-label="AI analysis">
             <b>AI analysis</b>
-            {result.aiAnalysis.split(/\\n\\s*\\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+            {result.aiAnalysis.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
           </div>
+        ) : result.aiAnalysisStatus && result.aiAnalysisStatus !== 'available' ? (
+          <p className="fine">{result.aiAnalysisStatus === 'not_configured' ? 'AI visual review is not configured for this deployment. Local screenshot checks are still available.' : 'AI visual review is temporarily unavailable. Local screenshot checks are still available.'}</p>
         ) : null}
         <ul className="roasts">{result.findings.slice(0, 5).map((f) => (
           <li key={f.id}><b>{f.points > 0 ? `+${f.points}` : 'INFO'} · {f.category}</b>{f.roast}</li>
@@ -43,7 +45,7 @@ export function ResultView({ result, critic, busy, onShare, onReset }: {
           ))}</ol>
           <div className="total"><span>Total slop</span><span>{result.score}/100</span></div>
         </div>
-        <p className="fine">Not science. Links are read through a text proxy. The second opinion is written by an AI from the findings above; screenshots stay on your device.</p>
+        <p className="fine">Scores are evidence-based signals, not proof of AI authorship. Screenshots are sent to AI Gateway for visual review and are not saved to scan history.</p>
       </div>
       <div className="report">
         <h3 className="report-h">The evidence</h3>

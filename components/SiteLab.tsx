@@ -62,7 +62,6 @@ interface SiteReportData {
 const STAGES = [
   { id: 'queued', label: 'Queued' },
   { id: 'crawling', label: 'Crawling' },
-  { id: 'rendering', label: 'JS render · optional' },
   { id: 'analyzing', label: 'Analysis' },
   { id: 'reporting', label: 'Report' },
 ] as const;
@@ -162,7 +161,7 @@ export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck:
         </label>
         <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Starting audit…' : 'Start audit'}</button>
       </div>
-      <p className="audit-hint" id="audit-hint">Enter your homepage URL. We’ll discover and assess pages on the same website.</p>
+      <p className="audit-hint" id="audit-hint">Enter your homepage URL. We’ll discover same-site pages; extracted copy is sent to Vercel AI Gateway for an evidence-grounded review.</p>
       {resumeAvailable ? (
         <div className="resume-panel">
           <div><strong>A scan is already in progress</strong><p className="fine">Resume tracking the saved scan. Starting another scan will wait until this one is cleared.</p></div>
@@ -209,7 +208,7 @@ export function SiteReport({ report }: { report: SiteReportData }) {
             {' '}{crawl.rendering
               ? crawl.rendering.enabled
                 ? 'JavaScript rendering: ' + crawl.rendering.rendered + ' rendered, ' + crawl.rendering.failed + ' failed, ' + crawl.rendering.skipped + ' skipped.'
-                : 'JavaScript rendering was unavailable; this scan used static HTML.'
+                : 'JavaScript execution is disabled for this MVP. This report uses server-delivered HTML; content injected only after page load may be missing.'
               : 'Rendering details were not recorded for this earlier scan.'}
           </p>
           <details className="crawl-pages">

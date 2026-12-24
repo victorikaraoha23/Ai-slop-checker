@@ -16,8 +16,8 @@ It is not an AI-authorship detector. Generic phrases, writing rhythm, vocabulary
 - **Queue:** Upstash QStash delivers production scan jobs and retries failed deliveries.
 - **Rate limiting:** Upstash Redis REST API provides distributed rate limiting. Production and Preview fail closed if it is unavailable.
 - **Static crawling:** A bounded same-host crawler uses the shared SSRF-safe fetcher, validates redirects, observes robots.txt, and discovers URLs through internal links and sitemaps.
-- **Rendering:** Optional Browserless shared-fleet Chromium through Playwright CDP. A server-only token is configured in Production, but successful live CDP use has not yet been verified. When Browserless is unavailable or unconfigured, the crawler retains static HTML. Browserless does not expose socket-level IP pinning, unlike the separate hardened renderer implementation retained in the repository.
-- **Analysis:** Deterministic HTML/content checks, builder fingerprints, writing-style analysis, finding aggregation, recommendations, and optional OpenRouter explanation.
+- **Rendering:** Disabled for the MVP. The crawler analyzes server-delivered static HTML and reports that client-rendered content may be missing. No remote browser service or renderer host is required.
+- **Analysis:** Deterministic HTML/content checks, builder fingerprints, writing-style analysis, SEO/AEO/accessibility hygiene signals, finding aggregation, recommendations, and Vercel AI Gateway interpretation for website, text, document, and screenshot inputs.
 - **Observability:** Scan lifecycle events are persisted in Neon and structured logs are emitted by the application.
 
 ### Production scan flow
@@ -27,7 +27,7 @@ It is not an AI-authorship detector. Generic phrases, writing rhythm, vocabulary
 3. In Production, the API publishes a QStash job and returns the scan ID.
 4. QStash calls the signed `POST /api/site/worker` endpoint.
 5. The worker atomically claims the scan using a database lease.
-6. The crawler checks robots.txt, discovers same-host pages, fetches bounded HTML, and optionally requests rendering for JavaScript shells.
+6. The crawler checks robots.txt, discovers same-host pages from internal links and sitemaps, prioritizes commercial/trust pages, and fetches bounded static HTML.
 7. Deterministic analyzers inspect scanned pages. Findings are aggregated by detector; repeated site-wide findings increase prevalence, not the score.
 8. The report and page findings are committed to Neon; the client polls `GET /api/site/:scanId`.
 9. QStash failure callbacks mark exhausted jobs failed. Expired scan records are removed by the signed cleanup endpoint.
@@ -41,7 +41,7 @@ Local development and eligible non-production environments may use bounded inlin
 - `lib/api.ts`: shared API validation, response, rate-limit, and bounded-body helpers.
 - `lib/safe-fetch.ts`: DNS validation, socket pinning, redirect validation, and bounded outbound fetch.
 - `lib/site/crawl.ts`: bounded same-host discovery and page fetching.
-- lib/site/render.ts: Browserless CDP connection, same-host request filtering, per-scan DNS change detection, deadline and HTML-size validation.
+- Legacy renderer code remains in lib/site/render.ts but is not imported by the production scan runner; JavaScript execution is disabled for the MVP.
 - `lib/site/robots.ts`: robots parsing and browser request policy.
 - `lib/site/store.ts`: scan persistence and lifecycle transitions.
 - `lib/site/runner.ts`: orchestration of crawling, deterministic analysis, aggregation, and report generation.
@@ -49,7 +49,7 @@ Local development and eligible non-production environments may use bounded inlin
 - `lib/site/fingerprints.ts`: supported builder fingerprint signals.
 - `lib/recommend.ts`: finding-to-recommendation mapping.
 - `lib/text/`: text analysis engines and ensemble.
-- `browser-renderer/`: isolated Chromium service, security policy, container, and seccomp profile.
+- `browser-renderer/`: legacy isolated Chromium implementation retained for reference; not deployed or used by the MVP.
 - `db/migrations/`: versioned PostgreSQL schema migrations.
 - `tests/` and `e2e/`: unit/API and browser tests.
 
@@ -68,17 +68,12 @@ Keep domain logic independent of HTTP handlers. Route handlers validate, call ap
 - Observe robots.txt conservatively. If robots cannot be safely checked, do not crawl pages.
 - Do not fetch arbitrary assets or submit state-changing browser requests.
 
-### Browserless managed browser
+### Browser execution
 
-- Keep Browserless credentials server-only; never expose the token to client code or log the token-bearing CDP URL.
-- Accept only validated public HTTP/HTTPS target URLs on standard ports.
-- Restrict browser requests to the submitted hostname, GET/HEAD, standard ports, and robots-allowed paths; validate the final URL.
-- Block service workers and WebSockets, use a fresh context per page, and close the remote browser session after each scan.
-- Bound rendering to three pages per scan, an eleven-second overall renderer budget, 3.2 seconds per page, and 600 KB of returned HTML.
-- Check DNS before and after rendering and reject observed address changes within a scan.
-- Browserless resolves target hostnames inside its own network. The application cannot pin its remote outbound socket to the IP resolved by Vercel; the integration is disabled by default and requires the explicit `BROWSERLESS_ALLOW_UNPINNED_EGRESS=true` risk acknowledgement.
-- Keep the static crawler's socket-level IP pinning unchanged. Do not describe Browserless rendering as providing the same protection.
-- Do not enable Browserless for arbitrary user-submitted URLs. Before public JavaScript rendering, integrate the self-hosted Chromium service in `browser-renderer/`, then verify its host firewall and adversarial SSRF/DNS-rebinding behavior.
+- JavaScript execution is disabled in the MVP. Do not enable Browserless or provision a renderer host as part of this build.
+- Static page fetches retain DNS validation, socket-level IP pinning, same-host redirect checks, robots.txt policy, and bounded request/response limits.
+- The report must state that client-rendered text and links may be missing.
+- Legacy Browserless and self-hosted renderer code is not part of the production scan path. Reconsider it only if user evidence shows the static crawler is insufficient and a secure, affordable solution is justified.
 
 ### API, secrets, and data
 
@@ -87,6 +82,7 @@ Keep domain logic independent of HTTP handlers. Route handlers validate, call ap
 - Production and Preview fail closed if Redis is unavailable.
 - Verify QStash signatures before accepting worker, failure, or cleanup requests.
 - Do not expose stack traces, provider payloads, internal IPs, or secrets to clients.
+- Vercel AI Gateway requests must set disallowPromptTraining; submitted text, documents, and screenshots are not persisted in scan history.
 - Persist report evidence and page metadata, not fetched HTML.
 - Apply retention and deletion rules to scan records and child rows.
 
@@ -105,7 +101,7 @@ Requirements:
 - Treat a worker timeout as recoverable only when the lease expires and the queue can redeliver.
 - Keep the current 20-page / 15-second scan bounds until the worker is redesigned for resumable batches. Do not raise limits to compensate for timeouts.
 
-The current worker is a single bounded execution: 20 pages, depth 3, concurrency 3, 15-second crawl budget, up to 3 sitemap documents, with a 30-second Vercel function limit. This is a first-release operating envelope, not a scale-out design for hundreds of pages.
+The current worker is a single bounded static-HTML execution: 20 pages, depth 3, concurrency 3, 15-second crawl budget, up to 3 sitemap documents, with a 30-second Vercel function limit. This is a first-release operating envelope, not a scale-out design for hundreds of pages.
 
 ## 6. Evidence, scoring, and recommendations
 
@@ -129,17 +125,14 @@ Implemented initial capabilities:
 - Builder fingerprint detection.
 - Site-wide finding aggregation and page-level persistence.
 - Eight-engine experimental text-style analysis.
-- PDF, DOCX, TXT, and Markdown text extraction.
-- Client-side screenshot signal analysis.
-- Optional AI explanation of website findings.
+- PDF, DOCX, TXT, and Markdown text extraction, with Gateway PDF vision fallback for scanned PDFs.
+- Local screenshot signals plus Vercel AI Gateway vision review.
+- Vercel AI Gateway evidence interpretation for website, text, document, and screenshot inputs.
 
 Not yet complete or not yet validated as comprehensive capabilities:
-- Verify a real Browserless CDP session with a controlled test target; the Production token is configured, but runtime invocation has not yet been confirmed.
-- Adversarial SSRF/DNS-rebinding verification of the remote browser egress boundary.
-- Host-level renderer egress firewalling and operational monitoring.
 - Resumable, checkpointed multi-batch crawling for large websites.
 - Comprehensive technical SEO and indexability checks.
-- AEO and structured-data/entity validation.
+- Comprehensive AEO and entity validation beyond the current JSON-LD presence signal.
 - Accessibility and usability audits.
 - Real performance and Core Web Vitals measurement.
 - Security-header and browser security posture audits.
@@ -156,22 +149,18 @@ Keep the current stack unless measured evidence demonstrates a limitation:
 - Neon PostgreSQL.
 - Upstash QStash for durable job delivery.
 - Upstash Redis for distributed rate limiting.
-- Browserless shared-fleet Chromium through Playwright CDP for the initial zero-cost rendering phase; retain the self-hosted IP-pinned Chromium service as a stricter-security alternative.
-- OpenRouter as an optional analysis/explanation provider.
+- Vercel AI Gateway as the sole AI analysis provider, using OIDC on Vercel and an API key for local development.
 - GitHub Actions, TypeScript checks, unit/API tests, Playwright, dependency audits.
 
-Do not introduce another database, queue, backend framework, Kubernetes, Kafka, or a fleet of microservices without a specific workload and operational case. Browserless is the chosen managed browser for the initial free-tier phase. Its remote DNS resolution is a documented security trade-off; if testing shows the residual SSRF risk is unacceptable, use the retained self-hosted renderer with controlled outbound networking instead.
+Do not introduce another database, queue, backend framework, Kubernetes, Kafka, or a fleet of microservices without a specific workload and operational case. JavaScript rendering is intentionally out of MVP scope. Reconsider it only if real user evidence shows static HTML coverage is insufficient and a safe, cost-effective approach is available.
 
 ## 9. Approved evolution path
 
 1. Stabilize scan lifecycle transitions, report aggregation, and documentation.
-2. Verify the configured Browserless token by opening a controlled CDP session and exercising the rendering path with a controlled test target.
-3. Perform adversarial SSRF/DNS-rebinding tests against Browserless. If the managed-browser trust boundary is unacceptable, deploy the retained self-hosted renderer to a Docker-capable host with HTTPS, bearer authentication, and host egress controls.
-4. Improve crawl checkpoints and resumability before increasing page limits.
-5. Build independent audit engines that emit normalized evidence.
-6. Add versioned rule definitions, deterministic domain scores, confidence, and coverage.
-7. Improve recommendation mapping and evidence-grounded AI explanations.
-8. Add authentication, tenant isolation, quotas, billing, and monitoring only when the commercial product scope requires them.
+2. Improve crawl checkpoints and resumability only if real scan failures demonstrate a need.
+3. Expand deterministic audit checks with evidence and conservative scoring.
+4. Improve recommendation mapping and evidence-grounded AI explanations.
+5. Add authentication, tenant isolation, quotas, billing, and monitoring only when the commercial product scope requires them.
 
 ## 10. CI and change management
 

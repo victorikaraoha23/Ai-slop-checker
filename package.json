@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts tests/report.test.ts tests/site-identity.test.ts tests/ai-analysis.test.ts tests/site-scan-pages.test.ts tests/robots-policy.test.ts tests/safe-fetch-ip.test.ts",
+    "test": "npx tsx tests/smoke.ts && npx tsx tests/api.test.ts && npx tsx --test tests/crawler.test.ts tests/render.test.ts tests/browser-renderer.test.ts tests/report.test.ts tests/site-identity.test.ts tests/ai-analysis.test.ts tests/ai-gateway.test.ts tests/site-scan-pages.test.ts tests/robots-policy.test.ts tests/safe-fetch-ip.test.ts",
     "test:e2e": "playwright test",
     "test:all": "npm test && npm run test:e2e",
     "security:check": "npm audit --audit-level=high",
@@ -21,14 +21,15 @@
     "@neondatabase/serverless": "^1.2.2",
     "@upstash/qstash": "^2.13.0",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/oidc": "^6.0.8",
     "@vercel/speed-insights": "^2.0.0",
     "mammoth": "^1.13.0",
     "next": "16.4.6",
     "parse5": "^8.1.1",
     "pdfjs-dist": "^4.8.69",
+    "playwright-core": "1.65.2",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "playwright-core": "1.65.2"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
@@ -37,8 +38,8 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
-    "typescript": "^5.4.0",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "typescript": "^5.4.0"
   },
   "engines": {
     "node": ">=22.0.0 <23.0.0"

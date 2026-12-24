@@ -1,7 +1,7 @@
 import { parseHtmlDocument, textContent, walkHtml, walkVisibleHtml, type HtmlNode } from '@/lib/html';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { allowedByRobots, normalizeHostname } from './robots';
-import { normalizePageUrl, resolveCrawlLimits } from './crawl-policy';
+import { crawlUrlPriority, normalizePageUrl, resolveCrawlLimits } from './crawl-policy';
 
 export { normalizePageUrl, resolveCrawlLimits } from './crawl-policy';
 
@@ -184,6 +184,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
   if (limits.maxDepth >= 1) for (const url of sitemap.pageUrls) seeds.add(url);
 
   const queue = [...seeds].map(url => ({ url, depth: url === start.toString() ? 0 : 1 }));
+  queue.sort((a, b) => crawlUrlPriority(b.url) - crawlUrlPriority(a.url) || a.depth - b.depth);
   const queued = new Set(queue.map(item => item.url));
   const visited = new Set<string>();
   let discovered = queued.size;
@@ -268,6 +269,7 @@ export async function crawlWebsite(input: string, options: CrawlOptions = {}, fe
         }
       }
     }
+    queue.sort((a, b) => crawlUrlPriority(b.url) - crawlUrlPriority(a.url) || a.depth - b.depth);
     const scannedSoFar = pages.filter(p => p.status === 'scanned').length;
     const failedSoFar = pages.filter(p => p.status === 'failed').length;
     const skippedSoFar = pages.filter(p => p.status === 'skipped').length;
