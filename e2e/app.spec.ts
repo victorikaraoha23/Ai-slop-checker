@@ -159,6 +159,9 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.locator('.scan-progress')).toContainText('Discovering and auditing pages', { timeout: 15000 });
     await expect(page.locator('.progress-metrics')).toContainText('50%');
     await expect(page.getByRole('heading', { name: 'Crawl coverage' })).toBeVisible({ timeout: 20000 });
+    const previewSrc = await page.locator('.screen img').getAttribute('src');
+    expect(previewSrc).toContain('/https://example.com/');
+    expect(previewSrc).not.toContain('%3A%2F%2F');
     await expect(page.getByText(/2 of 3 discovered pages/)).toBeVisible();
     await expect(page.getByText(/JavaScript rendering: 1 rendered/)).toBeVisible();
     await expect(page.locator('.site-findings .ev h4')).toContainText('Unfinished placeholder content');

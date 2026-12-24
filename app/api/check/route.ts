@@ -21,7 +21,7 @@ async function fetchHtml(url: string): Promise<{ html: string; text: string; tit
 }
 
 function screenshotFor(url: string): string {
-  return `https://image.thum.io/get/width/1200/crop/900/noanimate/${encodeURIComponent(url)}`;
+  return `https://image.thum.io/get/width/1200/crop/900/noanimate/${url}`;
 }
 
 async function generateAiAnalysis(host: string, title: string | null, score: number, findings: ReturnType<typeof analyzeHtml>['findings']): Promise<string | null> {
