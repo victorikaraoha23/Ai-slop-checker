@@ -2,6 +2,7 @@ import type { analyzeText } from '@/lib/text/ensemble';
 import type { recommendations } from '@/lib/recommend';
 import type { detectBuilders } from './fingerprints';
 import type { CrawlResult } from './crawl';
+import type { AiAnalysisStatus } from './ai-analysis';
 import type { AggregatedFinding, AggregatedGoodMark, PageAudit } from './report';
 
 /**
@@ -21,6 +22,7 @@ export interface SiteScanReport {
     };
     text: ReturnType<typeof analyzeText> | null;
     aiAnalysis: string | null;
+    aiAnalysisStatus: AiAnalysisStatus;
     plan: ReturnType<typeof recommendations>;
     crawl: {
       discovered: number;
