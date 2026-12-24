@@ -70,6 +70,19 @@ test('AI analysis identifies timeouts', async () => {
   });
 });
 
+test('AI analysis identifies a timeout while reading the provider response body', async () => {
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.error(new DOMException('The operation was aborted', 'AbortError'));
+    },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+  await withEnv(async () => {
+    const result = await generateAiAnalysis('example.com', 20, [], [], null, '1 of 1 pages scanned.', '');
+    assert.deepEqual(result, { status: 'timed_out', content: null });
+  });
+});
+
 test('AI analysis rejects empty or malformed provider output', async () => {
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
   globalThis.fetch = (async () => new Response(JSON.stringify({

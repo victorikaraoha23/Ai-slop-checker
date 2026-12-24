@@ -120,7 +120,12 @@ export async function generateAiAnalysis(
     const content = output.trim().slice(0, 2_400);
     if (content.length < 40) return { status: 'invalid_response', content: null };
     return { status: 'available', content };
-  } catch {
-    return { status: 'invalid_response', content: null };
+  } catch (error) {
+    return {
+      status: error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+        ? 'timed_out'
+        : 'invalid_response',
+      content: null,
+    };
   }
 }
