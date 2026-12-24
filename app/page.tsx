@@ -195,7 +195,7 @@ export default function HomePage() {
     rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
     trace('observable issues ' + rep.design.score + '/100', rep.design.score >= 35);
     setSiteReport(rep);
-    if (rep.url) setPreview('https://image.thum.io/get/width/1200/crop/900/noanimate/' + encodeURIComponent(rep.url));
+    if (rep.url) setPreview('https://image.thum.io/get/width/1200/crop/900/noanimate/' + rep.url);
     setTimeout(() => document.getElementById('sitereport')?.scrollIntoView({ behavior: 'smooth' }), 60);
   }
   async function checkSite(url: string) {
