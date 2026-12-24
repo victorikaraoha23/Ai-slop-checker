@@ -4,6 +4,7 @@ import { POST as site } from '../app/api/site/route';
 import { POST as text } from '../app/api/text/route';
 import { POST as docs } from '../app/api/docs/route';
 import { POST as roast } from '../app/api/roast/route';
+import { POST as image } from '../app/api/image/route';
 import { isBlockedIpAddress, safeFetchPage } from '../lib/safe-fetch';
 import { rateLimit } from '../lib/api';
 import { normalizeUrl, isPrivateHost } from '../lib/api-url';
@@ -65,7 +66,7 @@ async function main() {
     check('markup-like strings in scripts are ignored', fakeMarkup.findings.some((f) => f.id === 'seo-desc') && !fakeMarkup.findings.some((f) => f.id === 'seo-h1'));
     check('SEO advisory findings do not inflate slop score', example.findings.every((f) => f.points === 0));
     const modernDesign = analyzeHtml('<html><head><title>Product</title><meta name="description" content="A useful product summary"></head><body><main class="flex grid rounded-2xl bg-gradient-to-r from-indigo-500 to-cyan-500"><h1>Product for teams</h1><p>Built with Next.js, Tailwind and Geist.</p><button>Get started</button></main></body></html>');
-    check('popular frameworks and visual styles are not scored as slop', modernDesign.findings.length === 0);
+    check('popular frameworks and visual styles are not scored as slop', modernDesign.findings.every((finding) => finding.points === 0));
     const unfinished = analyzeHtml('<html><body><main><h1>Launch</h1><p>TODO: replace this with the final product description.</p></main></body></html>');
     check('actual placeholder content remains a scored finding', unfinished.findings.some((f) => f.id === 'copy-placeholder' && f.points > 0));
   }
@@ -296,7 +297,74 @@ async function main() {
     check(`${label} upload extracts + scores`, ok && res.status === 200 && data.wordCount > 20 && data.engines.length === 8, `got ${res.status}`);
   }
 
+  {
+    const originalFetch = globalThis.fetch;
+    const originalKey = process.env.AI_GATEWAY_API_KEY;
+    const originalModel = process.env.AI_GATEWAY_MODEL;
+    const originalFallback = process.env.AI_GATEWAY_FALLBACK_MODEL;
+    process.env.AI_GATEWAY_API_KEY = 'test-gateway-key';
+    process.env.AI_GATEWAY_MODEL = 'alibaba/qwen3.7-flash';
+    process.env.AI_GATEWAY_FALLBACK_MODEL = 'openai/gpt-5-nano';
+    let receivedPdf = false;
+    globalThis.fetch = (async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: Array<{ type: string; file?: { filename?: string; file_data?: string } }> }> };
+      const filePart = body.messages[1]?.content.find((part) => part.type === 'file');
+      receivedPdf = Boolean(filePart?.file?.filename?.endsWith('.pdf') && filePart.file.file_data?.startsWith('data:application/pdf;base64,'));
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'The scanned document is legible and generally clear, but several claims are broad and lack concrete supporting detail. Replace generic phrases with specific evidence.' } }] }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      const blankPdf = Buffer.from(DOCUMENT_FIXTURES.pdf, 'base64').toString('latin1')
+        .replace(/\(([^()]*)\)/g, (_match, value: string) => '(' + ' '.repeat(value.length) + ')');
+      const fd = new FormData();
+      fd.append('file', new Blob([Buffer.from(blankPdf, 'latin1')], { type: 'application/pdf' }), 'scanned.pdf');
+      const res = await docs(new NextRequest('http://localhost/api/docs', { method: 'POST', body: fd }));
+      const { ok, body } = await shapeIsStandard(res);
+      const data = body.data as { extractionMode?: string; aiAnalysisStatus?: string; engines?: unknown[] };
+      check('scanned PDF falls back to Gateway PDF vision input', ok && receivedPdf && data.extractionMode === 'vision' && data.aiAnalysisStatus === 'available' && Array.isArray(data.engines) && data.engines.length === 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalKey === undefined) delete process.env.AI_GATEWAY_API_KEY; else process.env.AI_GATEWAY_API_KEY = originalKey;
+      if (originalModel === undefined) delete process.env.AI_GATEWAY_MODEL; else process.env.AI_GATEWAY_MODEL = originalModel;
+      if (originalFallback === undefined) delete process.env.AI_GATEWAY_FALLBACK_MODEL; else process.env.AI_GATEWAY_FALLBACK_MODEL = originalFallback;
+    }
+  }
+
   // ---- /api/roast ----
+  console.log('api/image');
+  {
+    const originalFetch = globalThis.fetch;
+    const originalKey = process.env.AI_GATEWAY_API_KEY;
+    const originalModel = process.env.AI_GATEWAY_MODEL;
+    const originalFallback = process.env.AI_GATEWAY_FALLBACK_MODEL;
+    process.env.AI_GATEWAY_API_KEY = 'test-gateway-key';
+    process.env.AI_GATEWAY_MODEL = 'alibaba/qwen3.7-flash';
+    process.env.AI_GATEWAY_FALLBACK_MODEL = 'openai/gpt-5-nano';
+    let receivedImage = false;
+    globalThis.fetch = (async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { model: string; messages: Array<{ content: Array<{ type: string; image_url?: { url?: string } }> }> };
+      const imagePart = body.messages[1]?.content.find((part) => part.type === 'image_url');
+      receivedImage = Boolean(imagePart?.image_url?.url?.startsWith('data:image/png;base64,'));
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'The screenshot has a clear hierarchy but the primary action lacks sufficient contrast. Improve the button contrast and spacing.' } }] }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' }), 'sample.png');
+      const res = await image(new NextRequest('http://localhost/api/image', { method: 'POST', body: form }));
+      const { ok, body } = await shapeIsStandard(res);
+      const data = body.data as { aiAnalysis?: string; aiAnalysisStatus?: string };
+      await check('image review uses a Vercel Gateway vision request', ok && receivedImage && data.aiAnalysisStatus === 'available' && Boolean(data.aiAnalysis));
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalKey === undefined) delete process.env.AI_GATEWAY_API_KEY; else process.env.AI_GATEWAY_API_KEY = originalKey;
+      if (originalModel === undefined) delete process.env.AI_GATEWAY_MODEL; else process.env.AI_GATEWAY_MODEL = originalModel;
+      if (originalFallback === undefined) delete process.env.AI_GATEWAY_FALLBACK_MODEL; else process.env.AI_GATEWAY_FALLBACK_MODEL = originalFallback;
+    }
+  }
+
   console.log('api/roast');
   {
     const res = await roast(jsonReq({ host: 'example.com', score: 72, findings: [{ title: 'gradient fog', roast: 'neon everywhere' }] }));

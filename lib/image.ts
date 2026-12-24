@@ -29,6 +29,7 @@ export async function analyzeImageFile(file: File): Promise<ImageReport> {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Canvas unavailable in this browser.');
   ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
   const data = ctx.getImageData(0, 0, w, h).data;
 
   const findings: Finding[] = [];

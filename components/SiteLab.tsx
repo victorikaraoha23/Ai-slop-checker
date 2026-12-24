@@ -55,13 +55,13 @@ interface SiteReportData {
   crawl?: CrawlSummary;
   text: { score: number; verdict: string; confidence: string } | null;
   aiAnalysis?: string | null;
+  aiAnalysisStatus?: 'available' | 'not_configured' | 'timed_out' | 'provider_error' | 'invalid_response';
   plan?: Recommendation[];
 }
 
 const STAGES = [
   { id: 'queued', label: 'Queued' },
   { id: 'crawling', label: 'Crawling' },
-  { id: 'rendering', label: 'JS render · optional' },
   { id: 'analyzing', label: 'Analysis' },
   { id: 'reporting', label: 'Report' },
 ] as const;
@@ -161,7 +161,7 @@ export function SiteLab({ onCheck, onResume, resumeAvailable, busy }: { onCheck:
         </label>
         <button className="go" type="submit" disabled={busy || resumeAvailable}>{busy ? 'Starting audit…' : 'Start audit'}</button>
       </div>
-      <p className="audit-hint" id="audit-hint">Enter your homepage URL. We’ll discover and assess pages on the same website.</p>
+      <p className="audit-hint" id="audit-hint">Enter your homepage URL. We’ll discover same-site pages; extracted copy is sent to Vercel AI Gateway for an evidence-grounded review.</p>
       {resumeAvailable ? (
         <div className="resume-panel">
           <div><strong>A scan is already in progress</strong><p className="fine">Resume tracking the saved scan. Starting another scan will wait until this one is cleared.</p></div>
@@ -208,7 +208,7 @@ export function SiteReport({ report }: { report: SiteReportData }) {
             {' '}{crawl.rendering
               ? crawl.rendering.enabled
                 ? 'JavaScript rendering: ' + crawl.rendering.rendered + ' rendered, ' + crawl.rendering.failed + ' failed, ' + crawl.rendering.skipped + ' skipped.'
-                : 'JavaScript rendering was unavailable; this scan used static HTML.'
+                : 'JavaScript execution is disabled for this MVP. This report uses server-delivered HTML; content injected only after page load may be missing.'
               : 'Rendering details were not recorded for this earlier scan.'}
           </p>
           <details className="crawl-pages">
@@ -251,12 +251,24 @@ export function SiteReport({ report }: { report: SiteReportData }) {
 
       {report.plan?.length ? <section className="site-plan"><ImprovementPlan plan={report.plan} /></section> : null}
 
-      {report.aiAnalysis ? (
-        <section className="ai-analysis" aria-label="AI analysis">
-          <h3 className="report-h">Auditor’s interpretation</h3>
-          {report.aiAnalysis.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-        </section>
-      ) : null}
+      <section className="ai-analysis" aria-label="AI analysis">
+        <h3 className="report-h">AI auditor’s interpretation</h3>
+        {report.aiAnalysis ? (
+          report.aiAnalysis.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)
+        ) : (
+          <p className="fine">
+            {report.aiAnalysisStatus === 'not_configured'
+              ? 'AI interpretation is not configured for this deployment. The evidence-based scan results above are still available.'
+              : report.aiAnalysisStatus === 'timed_out'
+                ? 'The AI provider took too long to respond. The website scan completed; its evidence-based findings are available above.'
+                : report.aiAnalysisStatus === 'invalid_response'
+                  ? 'The AI provider returned an unusable response. The website scan completed; its evidence-based findings are available above.'
+                  : report.aiAnalysisStatus === 'provider_error'
+                    ? 'AI interpretation is temporarily unavailable because the provider request failed. The website scan completed; its evidence-based findings are available above.'
+                    : 'AI interpretation was not recorded for this report. The evidence-based findings are available above.'}
+          </p>
+        )}
+      </section>
 
       <div className="site-secondary-grid">
         <section className="builder-card">

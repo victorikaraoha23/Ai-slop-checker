@@ -12,6 +12,9 @@ interface DocReport {
   engines: Parameters<typeof EngineGrid>[0]['engines'];
   paragraphs: Parameters<typeof Heatmap>[0]['paragraphs'];
   wordCount: number;
+  aiAnalysis?: string | null;
+  aiAnalysisStatus?: string;
+  extractionMode?: 'text' | 'vision';
 }
 
 export function DocLab({ onShare }: { onShare?: (score: number, verdict: string, host: string) => void }) {
@@ -36,8 +39,8 @@ export function DocLab({ onShare }: { onShare?: (score: number, verdict: string,
   return (
     <div className="lab">
       <label className="drop">
-        <strong>{busy ? 'Extracting text…' : 'Drop a document'}</strong>
-        <span>PDF, DOCX, TXT or Markdown up to 8 MB. Text is extracted server-side, never stored.</span>
+        <strong>{busy ? 'Extracting and reviewing…' : 'Drop a document'}</strong>
+        <span>PDF, DOCX, TXT or Markdown up to 8 MB. Content is sent to Vercel AI Gateway for review and is not saved to scan history.</span>
         <input type="file" accept=".pdf,.docx,.txt,.md,.markdown" hidden
           onChange={(e) => void onFile(e.target.files?.[0])} />
       </label>
@@ -48,9 +51,11 @@ export function DocLab({ onShare }: { onShare?: (score: number, verdict: string,
             <Gauge score={report.score} />
             <div>
               <h2 className="verdict-sm">{report.verdict}</h2>
-              <p className="fine">{report.filename} · {report.wordCount} words · {report.enginesFlagged}/{report.enginesTotal} engines flagged</p>
+              <p className="fine">{report.filename} · {report.extractionMode === 'vision' ? 'visual PDF review · no text layer' : report.wordCount + ' words · ' + report.enginesFlagged + '/' + report.enginesTotal + ' engines flagged'}</p>
             </div>
           </div>
+          {report.extractionMode === 'vision' ? <p className="fine">This PDF was reviewed visually because it contains no extractable text. Heuristic engine scores are not available for this file.</p> : null}
+          {report.aiAnalysis ? <section className="ai-analysis"><h3 className="report-h">{report.extractionMode === 'vision' ? 'AI document review' : 'AI writing review'}</h3><p>{report.aiAnalysis}</p></section> : report.aiAnalysisStatus && report.aiAnalysisStatus !== 'available' ? <p className="fine">{report.aiAnalysisStatus === 'not_configured' ? 'AI writing review is not configured for this deployment.' : 'AI writing review is temporarily unavailable.'} The heuristic analysis is still available.</p> : null}
           <EngineGrid engines={report.engines} />
           <WritingTips engines={report.engines} />
           <Heatmap paragraphs={report.paragraphs} />

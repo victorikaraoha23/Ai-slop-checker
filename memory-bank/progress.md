@@ -20,7 +20,7 @@
 - Phase 3 — Error Management and Recovery — merged to main.
 - Phase 4.1 — shared bounded API stream parsing and streamed-body size regression coverage — merged to main.
 - Phase 4.2 — dependency, repository, and source-level maintainability audit — merged and complete (PRs #22–#27).
-- Phase 4.3 — module boundaries and shared architecture — in progress; PR #28 extracted shared scan contracts and optional AI narrative generation, PR #29 extracted rate limiting, PR #30 separated browser-rendering utilities from Browserless lifecycle orchestration, and the next focused extraction isolates bounded API payload parsing.
+- Phase 4.3 — module boundaries and shared architecture — in progress; PR #28 extracted shared scan contracts and optional AI narrative generation, PR #29 extracted rate limiting, PR #30 separated browser-rendering utilities from static HTML crawling lifecycle orchestration, and the next focused extraction isolates bounded API payload parsing.
 - Production deployment and production configuration changes require explicit user authorization.
 
 ## Initial scaffold verification (historical)
@@ -59,9 +59,9 @@
 - PR #19 redesigned scan progress and audit report experience; merged and deployed after browser tests, TypeScript, ESLint, and production build passed.
 - PR #20 hardened API errors, request parsing, polling recovery, and user-safe failure handling; merged after CI passed.
 - PR #21 centralized bounded API stream reading and added regression coverage for oversized streamed JSON without Content-Length; merged after the full CI pipeline passed.
-- Phase 4.2 audit reconciled prototype-era documentation with the deployed Next.js 16 / React 19 / Node 22 architecture and current Neon, QStash, Redis, Browserless, and OpenRouter integrations.
+- Phase 4.2 audit reconciled prototype-era documentation with the deployed Next.js 16 / React 19 / Node 22 architecture and current Neon, QStash, Redis, static HTML crawling, and Vercel AI Gateway integrations.
 - Root `tsx` was moved to `devDependencies`; the isolated `browser-renderer` retains `tsx` as a runtime dependency in its separate package.
-- Removed an unused duplicate npm audit alias while retaining `security:check`; corrected Browserless and self-hosted renderer documentation so it does not claim unverified runtime use or equivalent socket-level IP pinning.
+- Removed an unused duplicate npm audit alias while retaining `security:check`; corrected static HTML crawling and self-hosted renderer documentation so it does not claim unverified runtime use or equivalent socket-level IP pinning.
 - Centralized hostname normalization across crawler and renderer boundaries, then centralized public host-label normalization and scan UUID validation across API/report routes. Added IPv6 and site-identity regression tests.
 - PRs #22–#26 are merged. PR #27 consolidated the final source-level helpers and tests; it was merged after application, renderer integration, production-build, browser E2E, dependency and security checks passed. PR #28 then separated scan contracts and AI narrative generation. Production deployment and environment configuration were not changed.
 
@@ -69,11 +69,11 @@
 ## 2026-12-06 — Phase 4.3 active
 - PR #28 separated the shared site scan report contract from the runner and extracted optional AI narrative generation; merged after full CI passed.
 - Extracted fixed-window rate limiting into `lib/rate-limit.ts`; the shared API module re-exports the same function and result type to preserve existing route imports. Existing API regression coverage continues to exercise the facade and local fallback.
-- Current browser-rendering refactor moves JavaScript-shell detection, render deadline helpers, and bounded DOM serialization into `lib/site/render-utils.ts`; Browserless connection, context, navigation, request policy, and shutdown remain in `render.ts`.
+- Current browser-rendering refactor moves JavaScript-shell detection, render deadline helpers, and bounded DOM serialization into `lib/site/render-utils.ts`; static HTML crawling connection, context, navigation, request policy, and shutdown remain in `render.ts`.
 - Production deployment and production configuration remain unchanged.
 
 
 ## 2026-12-07 — Phase 4.3 next extraction
 - Move bounded request-body/provider-response stream parsing and `ApiRequestError` into `lib/api-payload.ts`; preserve `lib/api.ts` compatibility exports so existing API route imports remain stable.
 - Preserve the 256 KiB request limit, 64 KiB default provider-response limit, lenient/strict parsing semantics, cancellation/lock cleanup, and stable error codes.
-- No route behavior, rate-limit policy, URL validation, scan behavior, database, Browserless, or deployment configuration changes.
+- No route behavior, rate-limit policy, URL validation, scan behavior, database, static HTML crawling, or deployment configuration changes.

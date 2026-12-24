@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crawlWebsite } from '../lib/site/crawl';
-import { normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl-policy';
+import { crawlUrlPriority, normalizePageUrl, resolveCrawlLimits } from '../lib/site/crawl-policy';
 import { allowedByRobots } from '../lib/site/robots';
 import { safeFetchPage } from '../lib/safe-fetch';
 import { aggregatePageAudits } from '../lib/site/report';
@@ -14,6 +14,8 @@ test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
   assert.equal(normalizePageUrl('http://example.com:8080/', base), null);
   assert.equal(normalizePageUrl('javascript:alert(1)', base), null);
   assert.equal(normalizePageUrl('https://user:pass@example.com/', base), null);
+  assert.equal(normalizePageUrl('/pricing?utm_source=newsletter&plan=pro#details', base)?.toString(), 'https://example.com/pricing?plan=pro');
+  assert.equal(normalizePageUrl('/pricing?b=2&a=1', base)?.toString(), 'https://example.com/pricing?a=1&b=2');
   const ipv6Base = new URL('https://[2606:4700:4700::1111]/');
   assert.equal(
     normalizePageUrl('/about', ipv6Base)?.toString(),
@@ -25,6 +27,14 @@ test('crawler URL normalization enforces same-host HTTP(S) boundaries', () => {
     null,
     'different IPv6 hostname is rejected',
   );
+});
+
+
+test('crawler prioritizes commercial and trust pages over generic articles', () => {
+  assert.ok(crawlUrlPriority('https://example.com/pricing') > crawlUrlPriority('https://example.com/blog/launch'));
+  assert.ok(crawlUrlPriority('https://example.com/about') > crawlUrlPriority('https://example.com/blog/launch'));
+  assert.ok(crawlUrlPriority('https://example.com/') > crawlUrlPriority('https://example.com/pricing'));
+  assert.ok(crawlUrlPriority('https://example.com/login') < crawlUrlPriority('https://example.com/features'));
 });
 
 test('crawler limits clamp to finite hard ceilings', () => {
@@ -216,7 +226,7 @@ test('crawler uses rendered HTML for link discovery and reports render coverage'
 
 test('rendered redirects become the base for relative link discovery', async () => {
   const fixtures: Record<string, string> = {
-    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /',
+    'https://example.com/robots.txt': 'User-agent: *\nAllow: /',
     'https://example.com/': '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
     'https://example.com/app/child': '<html><body><h1>Child</h1></body></html>',
   };
@@ -242,7 +252,7 @@ test('rendered redirects become the base for relative link discovery', async () 
 
 test('crawler rejects a rendered redirect outside the submitted host', async () => {
   const fixtures: Record<string, string> = {
-    'https://example.com/robots.txt': 'User-agent: *\\nAllow: /',
+    'https://example.com/robots.txt': 'User-agent: *\nAllow: /',
     'https://example.com/': '<html><body><div id="__next"></div><script src="/app.js"></script></body></html>',
   };
   const fakeFetch = async (url: string) => {

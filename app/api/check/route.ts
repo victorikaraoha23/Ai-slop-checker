@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
-import { getOpenRouterConfig } from '@/lib/env';
+import { generateGatewayText } from '@/lib/ai-gateway';
 import { safeFetchPage } from '@/lib/safe-fetch';
 import { analyzeHtml, fixSuggestion, scoreFindings, verdictFor } from '@/lib/analyze';
 import { recommendations } from '@/lib/recommend';
 import { siteHostLabel } from '@/lib/site/identity';
-import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson, readBoundedJsonResponse } from '@/lib/api';
+import { asString, clientIp, jsonErr, jsonOk, normalizeUrl, rateLimit, readJson } from '@/lib/api';
 
 export const maxDuration = 30;
 
@@ -25,39 +25,18 @@ function screenshotFor(url: string): string {
 }
 
 async function generateAiAnalysis(host: string, title: string | null, score: number, findings: ReturnType<typeof analyzeHtml>['findings']): Promise<string | null> {
-  const config = getOpenRouterConfig();
-  if (!config) return null;
-  try {
-    const evidence = findings.slice(0, 10).map((f) => `${f.title}: ${f.note}`).join('\\n');
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(12_000),
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://ai-slop-checker.vercel.app',
-        'X-Title': 'slopcheck',
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are an expert web design auditor. Give a concise, evidence-based analysis of whether a website appears machine-generated. Mention the strongest signals, one uncertainty, and the most useful next step. Do not claim certainty from heuristics alone. Return 3 short paragraphs with plain text only.',
-          },
-          { role: 'user', content: `Site: ${host}\\nTitle: ${title || 'Unknown'}\\nHeuristic score: ${score}/100\\nEvidence:\\n${evidence || 'No suspicious signals detected.'}` },
-        ],
-        temperature: 0.2,
-        max_tokens: 280,
-      }),
-    });
-    if (!response.ok) return null;
-    const data = await readBoundedJsonResponse(response) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const text = data?.choices?.[0]?.message?.content;
-    return typeof text === 'string' && text.trim() ? text.trim().slice(0, 1800) : null;
-  } catch {
-    return null;
-  }
+  const evidence = findings.slice(0, 10).map((finding) => finding.title + ': ' + finding.note).join('\n');
+  const result = await generateGatewayText([
+    {
+      role: 'system',
+      content: 'You are an expert website quality auditor. Give a concise, evidence-based analysis of the observable content and structure. Mention the strongest signals, one uncertainty, and the most useful next step. Do not claim certainty from heuristics alone or infer authorship. Return three short paragraphs in plain text.',
+    },
+    {
+      role: 'user',
+      content: 'Site: ' + host + '\nTitle: ' + (title || 'Unknown') + '\nObservable issue score: ' + score + '/100\nEvidence:\n' + (evidence || 'No suspicious signals detected.'),
+    },
+  ], { timeoutMs: 7_000, maxTokens: 280 });
+  return result.content;
 }
 
 export async function POST(req: NextRequest) {

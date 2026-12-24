@@ -10,7 +10,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https://image.thum.io",
-  "connect-src 'self' https://openrouter.ai",
+  "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -20,20 +20,12 @@ const csp = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // Keep these Node-only libs out of the webpack bundle so their Node
-  // builds (not browser/worker builds) are used in serverless functions.
   // Keep Node-only document parsers external to server bundles.
-  // `outputFileTracingIncludes` is required because pdf.js dynamically
-  // imports its worker (`pdf.worker.mjs`) at runtime — Next's file tracer
-  // cannot see that import, so the worker was absent from the deployed
-  // bundle ("\"Cannot find module .../pdf.worker.mjs imported from .../pdf.mjs\"").
-  serverExternalPackages: ['pdfjs-dist', 'mammoth', 'playwright-core'],
+  // Include pdf.js's worker because its runtime import is not visible to
+  // Next's file tracer.
+  serverExternalPackages: ['pdfjs-dist', 'mammoth'],
   outputFileTracingIncludes: {
     '/api/docs': ['node_modules/pdfjs-dist/**/*'],
-    // Playwright resolves its browser registry through a runtime-computed
-    // package path, which Next's file tracer cannot infer from CDP imports.
-    // Include the small registry file required during module initialization.
-    '/api/site': ['node_modules/playwright-core/browsers.json'],
   },
   async headers() {
     return [

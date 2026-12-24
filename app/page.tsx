@@ -16,7 +16,7 @@ import type { Recommendation } from '@/lib/recommend';
 
 type Tab = 'site' | 'text' | 'doc' | 'shot';
 type Theme = 'light' | 'dark';
-type UiResult = CheckResult & { fix: string; plan: Recommendation[] };
+type UiResult = CheckResult & { fix: string; plan: Recommendation[]; aiAnalysisStatus?: string };
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'site', label: 'Site URL' },
   { id: 'text', label: 'AI Text' },
@@ -247,9 +247,62 @@ export default function HomePage() {
     trace('reading pixels locally', false);
     try {
       const rep = await analyzeImageFile(file);
+      let aiAnalysis: string | null = null;
+      let aiAnalysisStatus: string | undefined;
+      try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) {
+          bitmap.close();
+          throw new Error('Image compression is unavailable.');
+        }
+        try {
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        } finally {
+          bitmap.close();
+        }
+        const toJpeg = (quality: number) => new Promise<Blob>((resolve, reject) => canvas.toBlob(
+          (blob) => blob ? resolve(blob) : reject(new Error('Could not prepare screenshot.')),
+          'image/jpeg',
+          quality,
+        ));
+        let compressed = await toJpeg(0.82);
+        if (compressed.size > 3_800_000) {
+          const smaller = document.createElement('canvas');
+          const reducedScale = Math.min(1, 1280 / Math.max(canvas.width, canvas.height));
+          smaller.width = Math.max(1, Math.round(canvas.width * reducedScale));
+          smaller.height = Math.max(1, Math.round(canvas.height * reducedScale));
+          const smallerContext = smaller.getContext('2d');
+          if (!smallerContext) throw new Error('Image compression is unavailable.');
+          smallerContext.drawImage(canvas, 0, 0, smaller.width, smaller.height);
+          compressed = await new Promise<Blob>((resolve, reject) => smaller.toBlob(
+            (blob) => blob ? resolve(blob) : reject(new Error('Could not prepare screenshot.')),
+            'image/jpeg',
+            0.68,
+          ));
+        }
+        if (compressed.size > 4 * 1024 * 1024) throw new Error('Screenshot is too large to send for AI review.');
+        const form = new FormData();
+        form.append('file', compressed, 'screenshot.jpg');
+        const response = await fetch('/api/image', { method: 'POST', body: form });
+        const payload = await response.json();
+        if (response.ok && payload?.ok && typeof payload.data?.aiAnalysisStatus === 'string') {
+          aiAnalysisStatus = payload.data.aiAnalysisStatus;
+          aiAnalysis = typeof payload.data.aiAnalysis === 'string' ? payload.data.aiAnalysis : null;
+        } else {
+          aiAnalysisStatus = 'provider_error';
+        }
+      } catch {
+        // Local visual heuristics remain useful when the AI provider is unavailable.
+        aiAnalysisStatus = 'provider_error';
+      }
       rep.findings.slice(0, 6).forEach((f) => trace(f.title.toLowerCase().slice(0, 32), true));
-      trace(`observable issues ${rep.score}/100`, rep.score >= 35);
-      setResult({ host: file.name.replace(/\.[^.]+$/, '') || 'screenshot', findings: rep.findings, goodMarks: rep.goodMarks, score: rep.score, verdict: rep.verdict, screenshotUrl: obj, pageTitle: null, checkedAt: new Date().toISOString(), fix: rep.fix, plan: recommendations(rep.findings) });
+      trace('observable issues ' + rep.score + '/100', rep.score >= 35);
+      setResult({ host: file.name.replace(/\.[^.]+$/, '') || 'screenshot', findings: rep.findings, goodMarks: rep.goodMarks, score: rep.score, verdict: rep.verdict, screenshotUrl: obj, pageTitle: null, checkedAt: new Date().toISOString(), fix: rep.fix, plan: recommendations(rep.findings), aiAnalysis, aiAnalysisStatus });
       setBusy(false);
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : 'Could not read image.'); }
   }

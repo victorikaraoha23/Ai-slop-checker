@@ -50,6 +50,12 @@ console.log('design heuristics');
 const { findings } = analyzeHtml('<html><head><title>My Cool App</title></head><body class="flex bg-gradient-to-r from-violet-500 to-blue-500 rounded-2xl"><h1 class="font-bold">Unlock seamless synergy</h1></body></html>');
 check('design findings found', findings.length > 0);
 check('design score in range', scoreFindings(findings) >= 0 && scoreFindings(findings) <= 100);
+const spacedHidden = analyzeHtml('<html><head><title>Example page title</title></head><body><h1 style="display: none">Hidden heading</h1></body></html>');
+check('CSS hidden declarations with spaces are respected', spacedHidden.findings.some((finding) => finding.id === 'seo-h1'));
+const metadata = analyzeHtml('<html><head><title>Example product and service page</title><meta name="description" content="A sufficiently descriptive page summary that explains the service and the main value for its intended visitors."><link rel="canonical" href="https://example.com/"><meta name="viewport" content="width=device-width, initial-scale=1"><script type="application/ld+json">{}</script></head><body><h1>Example product</h1><img src="/hero.jpg"></body></html>');
+check('SEO and accessibility gaps are surfaced as evidence', ['ux-image-alt'].every((id) => metadata.findings.some((finding) => finding.id === id)));
+check('SEO and AEO hygiene checks do not inflate the issue score', scoreFindings(metadata.findings) === 0);
+
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

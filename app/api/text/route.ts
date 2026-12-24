@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { analyzeText, quickScore } from '@/lib/text/ensemble';
+import { generateGatewayText } from '@/lib/ai-gateway';
 import { asString, clientIp, jsonErr, jsonOk, rateLimit, readJson } from '@/lib/api';
 
 export const maxDuration = 30;
@@ -31,7 +32,12 @@ export async function POST(req: NextRequest) {
     if (mode === 'quick') {
       return jsonOk({ mode, ...quickScore(text) });
     }
-    return jsonOk({ mode, ...analyzeText(text) });
+    const analysis = analyzeText(text);
+    const ai = await generateGatewayText([
+      { role: 'system', content: 'Review writing quality, not authorship. Identify generic or vague wording, unsupported claims, repetition, and missing concrete detail. Never claim text is AI-written or human-written. Give a short assessment and up to three practical edits, using only the supplied text.' },
+      { role: 'user', content: 'Heuristic writing signals: ' + analysis.verdict + ', score ' + analysis.score + '/100, confidence ' + analysis.confidence + '.\nText sample:\n' + text.slice(0, 8_000) },
+    ], { timeoutMs: 6_000, maxTokens: 240 });
+    return jsonOk({ mode, ...analysis, aiAnalysis: ai.content, aiAnalysisStatus: ai.status });
   } catch {
     return jsonErr('Text analysis failed.', 500);
   }

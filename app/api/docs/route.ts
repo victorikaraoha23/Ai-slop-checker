@@ -1,11 +1,13 @@
 import { NextRequest } from 'next/server';
 import { analyzeText } from '@/lib/text/ensemble';
+import { generateGatewayText } from '@/lib/ai-gateway';
 import { clientIp, jsonErr, jsonOk, rateLimit } from '@/lib/api';
 
 export const maxDuration = 30;
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
+const MAX_EXTRACTED_TEXT = 100_000;
 
 async function readBoundedBody(req: NextRequest, limit: number): Promise<Uint8Array | null> {
   if (!req.body) return null;
@@ -45,19 +47,30 @@ async function extractPdf(buf: Buffer): Promise<string> {
     getDocument: (o: { data: Uint8Array; useSystemFonts?: boolean; isEvalSupported?: boolean }) => {
       promise: Promise<{
         numPages: number;
-        getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: Array<{ str?: string }> }> }>;
+        getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: Array<{ str?: string }> }>; cleanup?: () => Promise<void> | boolean }>;
+        destroy?: () => Promise<void>;
       }>;
     };
   }).getDocument;
   const doc = await getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise;
   const parts: string[] = [];
-  const maxPages = Math.min(doc.numPages, 100);
-  for (let p = 1; p <= maxPages; p++) {
-    const page = await doc.getPage(p);
-    const tc = await page.getTextContent();
-    parts.push(tc.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+  try {
+    const maxPages = Math.min(doc.numPages, 100);
+    for (let p = 1; p <= maxPages; p++) {
+      const page = await doc.getPage(p);
+      try {
+        const tc = await page.getTextContent();
+        const remaining = MAX_EXTRACTED_TEXT - parts.join(' ').length;
+        if (remaining <= 0) break;
+        parts.push(tc.items.map((it) => ('str' in it ? it.str : '')).join(' ').slice(0, remaining));
+      } finally {
+        await page.cleanup?.();
+      }
+    }
+    return parts.join('\n');
+  } finally {
+    await doc.destroy?.();
   }
-  return parts.join('\n');
 }
 
 /** Extract raw text from a .docx via mammoth. */
@@ -92,23 +105,65 @@ export async function POST(req: NextRequest) {
     const buf = Buffer.from(await file.arrayBuffer());
     let text = '';
     if (/\.pdf$/i.test(name) || file.type === 'application/pdf') {
-      text = await extractPdf(buf);
-    } else if (/\.docx$/i.test(name) || file.type.includes('word')) {
-      text = await extractDocx(buf);
+      try {
+        text = (await extractPdf(buf)).slice(0, MAX_EXTRACTED_TEXT);
+      } catch (error) {
+        console.warn('[docs] PDF text extraction failed; trying visual fallback:', error instanceof Error ? error.name : 'unknown');
+        text = '';
+      }
+    } else if (/\.docx$/i.test(name) || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+      text = (await extractDocx(buf)).slice(0, MAX_EXTRACTED_TEXT);
     } else if (/\.(txt|md|markdown)$/i.test(name) || file.type.startsWith('text/')) {
-      text = buf.toString('utf8');
+      text = buf.toString('utf8').slice(0, MAX_EXTRACTED_TEXT);
     } else {
       return jsonErr('Supports .pdf, .docx, .txt, .md only.');
     }
     if (text.replace(/\s+/g, ' ').trim().length < 50) {
-      return jsonErr('Could not extract enough readable text from that file. Scanned or image-only PDFs have no text layer to read.');
+      if (/\.pdf$/i.test(name) || file.type === 'application/pdf') {
+        const pdfData = 'data:application/pdf;base64,' + buf.toString('base64');
+        const vision = await generateGatewayText([
+          {
+            role: 'system',
+            content: 'You are reviewing a scanned PDF document. Read the visible text from the PDF pages and assess clarity, specificity, repetition, unsupported claims, and writing quality. Do not infer whether a person or AI wrote it. If text is unreadable, say so. Keep the review concise and cite page numbers when the document makes them visible.',
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'This PDF has no usable text layer. Read the document visually and provide a grounded writing-quality review. Do not pretend to have extracted text that is not legible.' },
+              { type: 'file', file: { filename: name, file_data: pdfData } },
+            ],
+          },
+        ], { timeoutMs: 8_000, maxTokens: 360 });
+        if (vision.status === 'available' && vision.content) {
+          return jsonOk({
+            filename: name,
+            score: 0,
+            verdict: 'Scanned PDF · AI visual review',
+            confidence: 'low',
+            enginesFlagged: 0,
+            enginesTotal: 0,
+            engines: [],
+            paragraphs: [],
+            wordCount: 0,
+            aiAnalysis: vision.content,
+            aiAnalysisStatus: vision.status,
+            extractionMode: 'vision',
+          });
+        }
+        return jsonErr(vision.status === 'not_configured'
+          ? 'This PDF has no text layer. Configure Vercel AI Gateway to review scanned PDFs.'
+          : 'This PDF has no readable text layer and its visual review is temporarily unavailable. Try a text-based PDF or DOCX.');
+      }
+      return jsonErr('Could not extract enough readable text from that file.');
     }
-    return jsonOk({ filename: name, ...analyzeText(text) });
+    const analysis = analyzeText(text);
+    const ai = await generateGatewayText([
+      { role: 'system', content: 'Review this document for writing quality, clarity, specificity, repetition, and unsupported claims. Do not infer whether a person or AI wrote it. Ground every observation in the extracted text and give practical improvements.' },
+      { role: 'user', content: 'Document: ' + name + '\nHeuristic signals: ' + analysis.verdict + ', score ' + analysis.score + '/100, confidence ' + analysis.confidence + '.\nExtracted text sample:\n' + text.slice(0, 8_000) },
+    ], { timeoutMs: 6_000, maxTokens: 240 });
+    return jsonOk({ filename: name, ...analysis, aiAnalysis: ai.content, aiAnalysisStatus: ai.status, extractionMode: 'text' });
   } catch (err: unknown) {
-    // Surface the real cause so failures are diagnosable (still user-safe:
-    // library error messages, never a stack trace).
-    const detail = err instanceof Error ? err.message : '';
-    console.error('[docs] extraction failed:', detail);
-    return jsonErr(detail ? `Document analysis failed: ${detail}` : 'Document analysis failed.', 500);
+    console.error('[docs] extraction failed:', err instanceof Error ? err.name : 'unknown');
+    return jsonErr('Document analysis failed. Verify the file is valid and supported, then try again.', 500);
   }
 }

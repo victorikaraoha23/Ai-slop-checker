@@ -1,7 +1,5 @@
 import { analyzeHtml } from '@/lib/analyze';
 import { crawlWebsite, type CrawlResult } from './crawl';
-import { createSafeBrowserRenderer } from './render';
-import { isJavascriptShell } from './render-utils';
 import { aggregatePageAudits, type PageAudit } from './report';
 import { detectBuilders, siteVerdict } from './fingerprints';
 import { analyzeText } from '@/lib/text/ensemble';
@@ -26,33 +24,19 @@ export async function runSiteScan(
   includeText = true,
 ): Promise<{ report: SiteScanReport; crawl: CrawlResult }> {
   const host = siteHostLabel(new URL(inputUrl).hostname);
-  const renderer = createSafeBrowserRenderer(inputUrl, { maxDurationMs: 11_000, maxPages: 3 });
-  let crawl: CrawlResult;
-  try {
-    crawl = await crawlWebsite(inputUrl, {
-      maxPages: 20,
-      maxDepth: 3,
-      concurrency: 3,
-      maxDurationMs: 15_000,
-      requestTimeoutMs: 3_000,
-      maxSitemaps: 3,
-      ...(renderer.enabled ? {
-        renderPage: async (url: string, html: string, robotsTxt: string, crawlDeadline: number) => {
-          if (isJavascriptShell(html)) {
-            await onProgress?.('rendering', 'Rendering JavaScript-driven page content in the isolated browser service.');
-          }
-          return renderer.renderPage(url, html, robotsTxt, crawlDeadline);
-        },
-      } : {}),
-      onProgress: (progress) => onProgress?.(
-        'crawling',
-        'Crawled ' + progress.scanned + ' of ' + progress.discovered + ' discovered pages.',
-        progress,
-      ),
-    });
-  } finally {
-    await renderer.close();
-  }
+  const crawl = await crawlWebsite(inputUrl, {
+    maxPages: 20,
+    maxDepth: 3,
+    concurrency: 3,
+    maxDurationMs: 15_000,
+    requestTimeoutMs: 3_000,
+    maxSitemaps: 3,
+    onProgress: (progress) => onProgress?.(
+      'crawling',
+      'Crawled ' + progress.scanned + ' of ' + progress.discovered + ' discovered pages.',
+      progress,
+    ),
+  });
   const scannedPages = crawl.pages.filter(
     (page) => page.status === 'scanned' && typeof page.html === 'string',
   );
@@ -86,20 +70,31 @@ export async function runSiteScan(
   }
 
   await onProgress?.('reporting', 'Building evidence-backed report.', crawl);
-  const renderingSummary = crawl.rendering.enabled
-    ? crawl.rendering.rendered + ' rendered, ' + crawl.rendering.failed + ' failed, ' + crawl.rendering.skipped + ' skipped'
-    : 'disabled; static HTML only';
+  const renderingSummary = 'disabled; static HTML only';
   const coverage = crawl.scanned + ' of ' + crawl.discovered + ' discovered pages scanned (' +
     crawl.coverage + '%); ' + crawl.failed + ' failed and ' + crawl.skipped + ' skipped. ' +
     'JavaScript rendering: ' + renderingSummary + '.';
-  const aiAnalysis = await generateAiAnalysis(host, designScore, findings, textAnalysis, coverage);
+  // Include a bounded excerpt from every successfully scanned page, not just
+  // the first eight. Deterministic checks already process the full HTML; this
+  // gives the AI a representative view of the entire discovered crawl.
+  const excerptLimit = Math.max(120, Math.floor(4_000 / scannedPages.length));
+  const pageCopy = scannedPages
+    .map((page) => [
+      'URL: ' + page.url,
+      'Title: ' + (page.title || 'not available'),
+      mainContent(page.html ?? '', excerptLimit) || 'No visible text extracted.',
+    ].join('\n'))
+    .join('\n\n')
+    .slice(0, 8_000);
+  const aiResult = await generateAiAnalysis(host, designScore, findings, goodMarks, textAnalysis, coverage, pageCopy);
   const data: SiteScanReport['data'] = {
     host,
     url: primaryPage.url,
     site: { builders, verdict: siteVerdict(builders) },
     design: { score: designScore, findings, goodMarks },
     text: textAnalysis,
-    aiAnalysis,
+    aiAnalysis: aiResult.content,
+    aiAnalysisStatus: aiResult.status,
     plan: recommendations(findings),
     crawl: {
       discovered: crawl.discovered,

@@ -15,7 +15,7 @@
 - `@vercel/analytics` and `@vercel/speed-insights`: hosted application telemetry.
 - `mammoth` and `pdfjs-dist`: DOCX and PDF text extraction.
 - `parse5`: HTML parsing.
-- `playwright-core`: optional Browserless CDP browser rendering.
+- `playwright-core`: optional static HTML crawling CDP browser rendering.
 - `tsx`: TypeScript execution for repository test scripts; the isolated renderer has its own runtime dependency declaration.
 
 ## Supporting infrastructure
@@ -23,8 +23,8 @@
 - Neon PostgreSQL stores scan lifecycle state, events, page findings, and reports.
 - Upstash QStash delivers asynchronous scan jobs and retries.
 - Upstash Redis REST API provides distributed rate limiting.
-- Browserless is an optional managed Chromium provider. It is not equivalent to the repository's pinned-IP self-hosted renderer; see `docs/architecture.md` for the security boundary.
-- OpenRouter is an optional evidence-grounded explanation provider.
+- static HTML crawling is an optional managed Chromium provider. It is not equivalent to the repository's pinned-IP self-hosted renderer; see `docs/architecture.md` for the security boundary.
+- Vercel AI Gateway is an optional evidence-grounded explanation provider.
 
 ## Repository layout
 
