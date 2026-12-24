@@ -36,7 +36,7 @@ jobs:
           npm --version
 
       - name: Install locked dependencies
-        run: npm ci --no-audit --fund=false --fetch-retries=2 --fetch-timeout=60000
+        run: npm ci --no-audit --fund=false --fetch-retries=3 --fetch-timeout=120000 --maxsockets=5 --loglevel=verbose
 
       - name: Enforce high and critical dependency audit
         run: npm run security:check
