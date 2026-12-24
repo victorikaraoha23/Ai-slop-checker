@@ -92,14 +92,21 @@ export async function runSiteScan(
   const coverage = crawl.scanned + ' of ' + crawl.discovered + ' discovered pages scanned (' +
     crawl.coverage + '%); ' + crawl.failed + ' failed and ' + crawl.skipped + ' skipped. ' +
     'JavaScript rendering: ' + renderingSummary + '.';
-  const aiAnalysis = await generateAiAnalysis(host, designScore, findings, textAnalysis, coverage);
+  const pageCopy = scannedPages
+    .map((page) => '[' + page.url + '] ' + mainContent(page.html ?? '', 2_000))
+    .filter((value) => value.length > 20)
+    .slice(0, 8)
+    .join('\n\n')
+    .slice(0, 8_000);
+  const aiResult = await generateAiAnalysis(host, designScore, findings, goodMarks, textAnalysis, coverage, pageCopy);
   const data: SiteScanReport['data'] = {
     host,
     url: primaryPage.url,
     site: { builders, verdict: siteVerdict(builders) },
     design: { score: designScore, findings, goodMarks },
     text: textAnalysis,
-    aiAnalysis,
+    aiAnalysis: aiResult.content,
+    aiAnalysisStatus: aiResult.status,
     plan: recommendations(findings),
     crawl: {
       discovered: crawl.discovered,
