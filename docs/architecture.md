@@ -169,13 +169,10 @@ Before merging to `main`, require:
 2. `npm run security:check`
 3. `npm run lint`
 4. `npm run typecheck`
-5. Renderer dependency audit and TypeScript check.
-6. Seccomp JSON and Docker Compose validation.
-7. Renderer image build.
-8. `npm test`
-9. `npm run build`
-10. Playwright end-to-end tests.
-11. Actual review of CI and deployment results.
+5. npm test
+6. npm run build
+7. Playwright end-to-end tests.
+8. Actual review of CI and deployment results.
 
 - `main` is production.
 - `Update` is the engineering branch.
