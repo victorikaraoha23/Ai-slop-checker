@@ -383,7 +383,7 @@ export default function HomePage() {
   return (
     <div className="product-shell">
       <header className="product-header">
-        <Link className="product-brand" href="/" aria-label="AI Slop Checker home"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></a>
+        <Link className="product-brand" href="/" aria-label="AI Slop Checker home"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></Link>
         <nav className="header-nav" aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#what-we-check">What we check</a></nav>
         <div className="header-controls"><span className="header-status"><i /> Free evaluation</span><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} aria-label="Toggle color theme" aria-pressed={theme === 'dark'}>{theme === 'light' ? 'Dark' : 'Light'} mode</button></div>
       </header>
@@ -432,7 +432,7 @@ export default function HomePage() {
         {result ? <ResultView result={result} critic={critic} busy={false} onShare={() => void share()} onReset={() => { clear(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} /> : null}
       </main>
       <div className="toast-wrap" aria-live="polite" aria-atomic="true">{toast ? <div className="toast" role="status">{toast}</div> : null}</div>
-      <footer className="product-footer"><Link className="product-brand" href="/"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></a><p>Clear evaluations. Better websites and content.</p><span>Website reports retained for up to 30 days. Other inputs are not saved to scan history.</span></footer>
+      <footer className="product-footer"><Link className="product-brand" href="/"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></Link><p>Clear evaluations. Better websites and content.</p><span>Website reports retained for up to 30 days. Other inputs are not saved to scan history.</span></footer>
     </div>
   );
 }
