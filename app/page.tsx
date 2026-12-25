@@ -106,7 +106,6 @@ export default function HomePage() {
     }
   }
   async function waitForSiteScan(scanId: string) {
-    let lastProgress = '';
     let delayMs = 2500;
     const deadline = Date.now() + SITE_SCAN_POLL_WINDOW_MS;
     while (Date.now() < deadline) {
@@ -162,17 +161,6 @@ export default function HomePage() {
         throw new Error(typeof state.error === 'string' && state.error ? state.error : 'The website scan failed. Please try again.');
       }
       const progress = liveCounts;
-      const currentStage = typeof state.stage === 'string' ? state.stage : 'queued';
-      const progressLabel = currentStage === 'crawling'
-        ? 'crawling ' + (progress.scanned ?? 0) + '/' + Math.max(Number(progress.discovered ?? 0), 1) + ' pages'
-        : currentStage === 'rendering' ? 'rendering JavaScript page content'
-        : currentStage === 'analyzing' ? 'analyzing page evidence'
-        : currentStage === 'reporting' ? 'building final report'
-        : currentStage === 'retrying' ? 'retrying scan worker'
-        : 'scan ' + currentStage;
-      if (progressLabel !== lastProgress) {
-        lastProgress = progressLabel;
-      }
       delayMs = 2500;
     }
     throw new Error('This scan is still processing. Its ID is saved in this tab; choose “Resume scan” to keep tracking it without creating another scan.');
@@ -222,6 +210,7 @@ export default function HomePage() {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setError('PNG, JPG or WebP only.'); return; }
     if (file.size > 12 * 1024 * 1024) { setError('Over 12 MB.'); return; }
     clear(); setBusy(true);
+    const obj = URL.createObjectURL(file);
     try {
       const rep = await analyzeImageFile(file);
       let aiAnalysis: string | null = null;
