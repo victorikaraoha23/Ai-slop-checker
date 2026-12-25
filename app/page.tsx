@@ -1,13 +1,12 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
+import { useEffect, useState } from 'react';
 import { TextLab } from '@/components/TextLab';
 import { DocLab } from '@/components/DocLab';
 import { SiteLab, SiteReport, SiteScanProgressPanel, type SiteScanProgress } from '@/components/SiteLab';
 import { ShotUploader } from '@/components/ShotUploader';
 import { ResultView } from '@/components/ResultView';
 import { analyzeImageFile } from '@/lib/image';
-import { drawBlobField, drawScoreBadge } from '@/lib/canvas';
+import { drawScoreBadge } from '@/lib/canvas';
 import { renderReceiptPng, type ReceiptData } from '@/lib/receipt';
 import { recommendations } from '@/lib/recommend';
 import { verdictFor } from '@/lib/analyze';
@@ -23,7 +22,6 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'doc', label: 'Document' },
   { id: 'shot', label: 'Screenshot' },
 ];
-const CAP = 'A closer look at the structure, content and visual signals found across your website.';
 const SITE_SCAN_STORAGE_KEY = 'slopcheck:active-site-scan';
 const SITE_SCAN_POLL_WINDOW_MS = 15 * 60 * 1000;
 
@@ -53,19 +51,12 @@ export default function HomePage() {
   const [theme, setTheme] = useState<Theme>('light');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [log, setLog] = useState<{ label: string; hit: boolean }[]>([]);
   const [result, setResult] = useState<UiResult | null>(null);
   const [siteReport, setSiteReport] = useState<Parameters<typeof SiteReport>[0]['report'] | null>(null);
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
   const [scanProgress, setScanProgress] = useState<SiteScanProgress | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [showOrig, setShowOrig] = useState(false);
   const [critic, setCritic] = useState<string | null>(null);
   const [toast, setToast] = useState('');
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (canvasRef.current) return drawBlobField(canvasRef.current);
-  }, []);
   useEffect(() => {
     // Defer the preference update until after the effect has completed. This
     // avoids a synchronous cascading render while still restoring the saved
@@ -101,12 +92,9 @@ export default function HomePage() {
     const el = document.getElementById('scoreArt') as HTMLCanvasElement | null;
     if (result && el) drawScoreBadge(el, result.score);
   }, [result]);
-  function trace(label: string, hit: boolean) {
-    setLog((p) => [...p.slice(-5), { label, hit }]);
-  }
   function clear() {
     setResult(null); setSiteReport(null); setCritic(null);
-    setLog([]); setError(''); setShowOrig(false); setScanProgress(null);
+    setError(''); setScanProgress(null);
   }
   function saveActiveScan(scanId: string | null) {
     setActiveScanId(scanId);
@@ -183,7 +171,6 @@ export default function HomePage() {
         : currentStage === 'retrying' ? 'retrying scan worker'
         : 'scan ' + currentStage;
       if (progressLabel !== lastProgress) {
-        trace(progressLabel, false);
         lastProgress = progressLabel;
       }
       delayMs = 2500;
@@ -191,18 +178,13 @@ export default function HomePage() {
     throw new Error('This scan is still processing. Its ID is saved in this tab; choose “Resume scan” to keep tracking it without creating another scan.');
   }
   function showSiteReport(rep: NonNullable<Parameters<typeof SiteReport>[0]['report']>) {
-    rep.site.builders.forEach((b: { builder: string }) => trace(b.builder.toLowerCase(), true));
-    rep.design.findings.slice(0, 4).forEach((f: { title: string }) => trace(f.title.toLowerCase().slice(0, 32), true));
-    trace('observable issues ' + rep.design.score + '/100', rep.design.score >= 35);
     setSiteReport(rep);
-    if (rep.url) setPreview('https://image.thum.io/get/width/1200/crop/900/noanimate/' + rep.url);
     setTimeout(() => document.getElementById('sitereport')?.scrollIntoView({ behavior: 'smooth' }), 60);
   }
   async function checkSite(url: string) {
     if (!url) { setError('Paste a URL first.'); return; }
     clear(); setBusy(true);
     setScanProgress({ status: 'queued', stage: 'queued', discovered: 0, scanned: 0, failed: 0, skipped: 0, coverage: 0, events: [] });
-    trace('fetching page', false);
     try {
       const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       const d = await readApiEnvelope(r);
@@ -212,7 +194,6 @@ export default function HomePage() {
       const scanId = responseData.scanId;
       if (!rep && typeof scanId === 'string') {
         saveActiveScan(scanId);
-        trace('scan queued', false);
         rep = await waitForSiteScan(scanId);
       }
       if (!rep) throw new Error('The scan returned no report.');
@@ -227,7 +208,6 @@ export default function HomePage() {
   async function resumeSiteScan() {
     if (!activeScanId) return;
     clear(); setBusy(true);
-    trace('resuming saved scan', false);
     try {
       const rep = await waitForSiteScan(activeScanId);
       saveActiveScan(null);
@@ -242,9 +222,6 @@ export default function HomePage() {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setError('PNG, JPG or WebP only.'); return; }
     if (file.size > 12 * 1024 * 1024) { setError('Over 12 MB.'); return; }
     clear(); setBusy(true);
-    const obj = URL.createObjectURL(file);
-    setPreview(obj); setShowOrig(true);
-    trace('reading pixels locally', false);
     try {
       const rep = await analyzeImageFile(file);
       let aiAnalysis: string | null = null;
@@ -300,8 +277,6 @@ export default function HomePage() {
         // Local visual heuristics remain useful when the AI provider is unavailable.
         aiAnalysisStatus = 'provider_error';
       }
-      rep.findings.slice(0, 6).forEach((f) => trace(f.title.toLowerCase().slice(0, 32), true));
-      trace('observable issues ' + rep.score + '/100', rep.score >= 35);
       setResult({ host: file.name.replace(/\.[^.]+$/, '') || 'screenshot', findings: rep.findings, goodMarks: rep.goodMarks, score: rep.score, verdict: rep.verdict, screenshotUrl: obj, pageTitle: null, checkedAt: new Date().toISOString(), fix: rep.fix, plan: recommendations(rep.findings), aiAnalysis, aiAnalysisStatus });
       setBusy(false);
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : 'Could not read image.'); }
@@ -417,91 +392,58 @@ export default function HomePage() {
     else flash('Could not share automatically — screenshot it instead.');
   }
   return (
-    <div className="wrap">
-      <header className="top">
-        <span className="mark">AI <span className="slash">/</span> Slop Checker <span className="live"><i />AUDIT ENGINE</span></span>
-        <div className="top-actions"><span className="tag">A forensic lab for machine-made content</span><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} aria-label="Toggle color theme" aria-pressed={theme === 'dark'}>{theme === 'light' ? 'Dark mode' : 'Light mode'}</button></div>
+    <div className="product-shell">
+      <header className="product-header">
+        <a className="product-brand" href="/" aria-label="AI Slop Checker home"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></a>
+        <nav className="header-nav" aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#what-we-check">What we check</a></nav>
+        <div className="header-controls"><span className="header-status"><i /> Free evaluation</span><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} aria-label="Toggle color theme" aria-pressed={theme === 'dark'}>{theme === 'light' ? 'Dark' : 'Light'} mode</button></div>
       </header>
-      <div className="ticker" aria-hidden="true">
-        <span>WEBSITE QUALITY · SEARCH VISIBILITY · CONTENT CLARITY · DESIGN SIGNALS · TECHNICAL STRUCTURE ·&nbsp;</span>
-      </div>
-      <main>
-        <section className="hero">
-          <div className="intro">
-            <span className="kicker">Website audit / 01</span>
-            <h1>Find what’s holding your <span className="hot">website back.</span></h1>
-            <p className="lede">Get a clearer picture of your website’s SEO, AI visibility, content quality, design signals and technical structure — with practical recommendations you can act on.</p>
-            <div className="seg" role="tablist" aria-label="What are you checking">
-              {TABS.map((t) => (
-                <button key={t.id} role="tab" aria-selected={tab === t.id}
-                  onClick={() => { setTab(t.id); clear(); setPreview(null); }}>{t.label}</button>
-              ))}
-            </div>
-            {tab === 'site' ? <SiteLab onCheck={(u) => void checkSite(u)} onResume={() => void resumeSiteScan()} resumeAvailable={Boolean(activeScanId)} busy={busy} /> : null}
-            {tab === 'text' ? <TextLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
-            {tab === 'doc' ? <DocLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
-            {tab === 'shot' ? <ShotUploader onFile={(f) => void onShot(f)} /> : null}
-            <p className="err" role="alert">{error}</p>
+      <main className="product-main">
+        <section className="hero-section">
+          <div className="hero-copy">
+            <p className="eyebrow"><span>01</span> WEBSITE & CONTENT EVALUATION</p>
+            <h1>Make your website<br />work <em>better.</em></h1>
+            <p className="hero-description">Find the issues weakening your website, content and search visibility. Get a clear evaluation backed by evidence — and know what to fix first.</p>
+            <div className="hero-proof"><span><b>01</b> Submit what you want checked</span><span><b>02</b> Get an evidence-based report</span><span><b>03</b> Follow prioritized fixes</span></div>
           </div>
-          <figure className="scope">
-            <div className="specimen">
-              <div className="specimen-bar">
-                <span>SPECIMEN · {busy ? 'SCANNING' : preview ? 'CAPTURED' : 'ARMED'}</span>
-                <span className="dots"><i /><i /><i /></span>
-              </div>
-              <div className="screen">
-                <canvas ref={canvasRef} style={{ opacity: showOrig && preview ? 0 : 1 }} />
-                {preview ? <Image src={preview} alt="" fill unoptimized sizes="(max-width: 900px) 100vw, 50vw" style={{ opacity: showOrig ? 1 : 0 }} /> : null}
-              </div>
-              <figcaption className="cap">
-                <p>{CAP}</p>
-                {preview ? <button className="peek" type="button" onClick={() => setShowOrig((v) => !v)}>{showOrig ? 'Show instrument' : 'Show original'}</button> : null}
-              </figcaption>
+          <section className="evaluation-card" aria-labelledby="evaluation-title">
+            <div className="evaluation-card-head"><div><p className="eyebrow">START HERE <span className="step-pill">FREE TO TRY</span></p><h2 id="evaluation-title">What would you like to evaluate?</h2><p>Choose an input type. You’ll get a report tailored to it.</p></div><span className="evaluation-icon" aria-hidden="true">↗</span></div>
+            <div className="input-tabs" role="tablist" aria-label="Choose what to evaluate">
+              {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'input-tab active' : 'input-tab'} onClick={() => { setTab(t.id); clear(); }}><span className="tab-symbol" aria-hidden="true">{t.id === 'site' ? '↗' : t.id === 'text' ? 'T' : t.id === 'doc' ? '▤' : '▧'}</span>{t.label}</button>)}
             </div>
-            <ol className="log">
-              {log.length === 0 ? <li><span className="log-empty">awaiting specimen…</span><b>···</b></li> : null}
-              {log.map((l, i) => <li key={i} className={l.hit ? 'hit' : ''}><span>{l.label}</span><b>{l.hit ? 'HIT' : '···'}</b></li>)}
-            </ol>
-          </figure>
+            <div className="evaluation-input" role="tabpanel">
+              {tab === 'site' ? <SiteLab onCheck={(u) => void checkSite(u)} onResume={() => void resumeSiteScan()} resumeAvailable={Boolean(activeScanId)} busy={busy} /> : null}
+              {tab === 'text' ? <TextLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
+              {tab === 'doc' ? <DocLab onShare={(score, verdict, host) => void shareSummary(score, verdict, host)} /> : null}
+              {tab === 'shot' ? <ShotUploader onFile={(file) => void onShot(file)} /> : null}
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+            </div>
+            <p className="privacy-note"><span aria-hidden="true">◈</span> Text, document and screenshot inputs are not saved to scan history.</p>
+          </section>
         </section>
         {busy ? <SiteScanProgressPanel progress={scanProgress} saved={Boolean(activeScanId)} /> : null}
-        <section className="stats" aria-label="Lab capabilities">
-          <div className="stat"><b>8</b><span>text analysis engines</span></div>
-          <div className="stat"><b>25</b><span>design checks</span></div>
-          <div className="stat"><b>7</b><span>builder signatures</span></div>
-          <div className="stat"><b>30</b><span>day scan retention</span></div>
+        <section className="how-section" id="how-it-works">
+          <div className="section-intro"><p className="eyebrow">A CLEAR PROCESS</p><h2>From question to<br /><em>next step.</em></h2></div>
+          <div className="process-list">
+            <article className="process-item"><span>01</span><div><h3>Choose your input</h3><p>Evaluate a website URL, pasted text, a document or a screenshot.</p></div></article>
+            <article className="process-item"><span>02</span><div><h3>We inspect the evidence</h3><p>Automated checks and AI-assisted analysis surface concrete quality signals.</p></div></article>
+            <article className="process-item"><span>03</span><div><h3>Get a practical report</h3><p>Understand what was found, why it matters and which improvements to make first.</p></div></article>
+          </div>
         </section>
-        {siteReport ? (
-          <section className="result" id="sitereport">
-            <div className="verdict-col">
-              <SiteReport report={siteReport} />
-              <div className="acts">
-                <button className="go" type="button" onClick={() => void share()}>Share your shame</button>
-                <button className="quiet" type="button" onClick={() => { clear(); setPreview(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Try another</button>
-              </div>
-            </div>
-            <div className="receipt-col">
-              <div className="receipt">
-                <div className="rc-head"><span>Slop receipt</span><span>{siteReport.host}</span></div>
-                <ol className="items">
-                  {siteReport.site.builders.map((b) => <li key={b.builder}><span>{b.builder} marker ({b.confidence})</span><span>INFO</span></li>)}
-                  {siteReport.design.findings.map((f) => <li key={f.id}><span>{f.title}</span><span>{f.points > 0 ? `+${f.points}` : 'INFO'}</span></li>)}
-                </ol>
-                <div className="total"><span>Observable issue score</span><span>{siteReport.design.score}/100</span></div>
-              </div>
-              <p className="fine">Builder fingerprints use markers verified on live deployments. Style signals alone are never used as builder evidence. Text methods ported from SlopTotal research (MIT).</p>
-            </div>
-          </section>
-        ) : null}
-        {result ? <ResultView result={result} critic={critic} busy={false} onShare={() => void share()} onReset={() => { clear(); setPreview(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} /> : null}
+        <section className="checks-section" id="what-we-check">
+          <div className="checks-heading"><div><p className="eyebrow">ONE TOOL, FOUR INPUTS</p><h2>Evaluate the things<br />that shape your presence.</h2></div><p>Not just a score. Each evaluation gives you context and findings you can use to improve the work.</p></div>
+          <div className="check-grid">
+            <article className="check-card"><span>01 / WEBSITE</span><h3>Website quality</h3><p>SEO fundamentals, page structure, content clarity, design signals and crawl coverage.</p></article>
+            <article className="check-card"><span>02 / TEXT</span><h3>Written content</h3><p>Writing-style signals, text patterns and an AI-assisted review. Signals are not proof of authorship.</p></article>
+            <article className="check-card"><span>03 / DOCUMENT</span><h3>Documents</h3><p>Review PDF, DOCX, TXT and Markdown content, including scanned PDFs where supported.</p></article>
+            <article className="check-card"><span>04 / SCREENSHOT</span><h3>Visual design</h3><p>Inspect a screenshot for visible design and layout signals, with practical observations.</p></article>
+          </div>
+        </section>
+        {siteReport ? <section className="result site-result" id="sitereport"><div className="verdict-col"><SiteReport report={siteReport} /><div className="acts"><button className="go" type="button" onClick={() => void share()}>Share report</button><button className="quiet" type="button" onClick={() => { clear(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>New evaluation</button></div></div><div className="receipt-col"><div className="receipt"><div className="rc-head"><span>Evaluation summary</span><span>{siteReport.host}</span></div><ol className="items">{siteReport.site.builders.map((b) => <li key={b.builder}><span>{b.builder} marker ({b.confidence})</span><span>INFO</span></li>)}{siteReport.design.findings.map((finding) => <li key={finding.id}><span>{finding.title}</span><span>{finding.points > 0 ? '+' + finding.points : 'INFO'}</span></li>)}</ol><div className="total"><span>Observable issues</span><span>{siteReport.design.score}/100</span></div></div><p className="fine">Site URLs, reports and page findings are stored for up to 30 days. Fetched HTML is not retained.</p></div></section> : null}
+        {result ? <ResultView result={result} critic={critic} busy={false} onShare={() => void share()} onReset={() => { clear(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} /> : null}
       </main>
-      <div className="toast-wrap" aria-live="polite" aria-atomic="true">
-        {toast ? <div className="toast" role="status">{toast}</div> : null}
-      </div>
-      <footer>
-        <span>slop/check — a forensic lab for machine-made content.</span>
-        <span>Site URLs, reports and page findings are stored for up to 30 days; fetched HTML is not retained. Text, document and screenshot inputs are not saved.</span>
-      </footer>
+      <div className="toast-wrap" aria-live="polite" aria-atomic="true">{toast ? <div className="toast" role="status">{toast}</div> : null}</div>
+      <footer className="product-footer"><a className="product-brand" href="/"><span className="brand-mark">S</span><span>slopcheck<span className="brand-period">.</span></span></a><p>Clear evaluations. Better websites and content.</p><span>Website reports retained for up to 30 days. Other inputs are not saved to scan history.</span></footer>
     </div>
   );
 }
