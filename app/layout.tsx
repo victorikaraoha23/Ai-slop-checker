@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import './globals.css';
-import './home-redesign.css';
 import './components.css';
 import './result.css';
 import './lab.css';
+import './home-redesign.css';
 
 export const metadata: Metadata = {
   title: 'AI Slop Checker — website and content evaluation',
