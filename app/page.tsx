@@ -91,7 +91,10 @@ export default function HomePage() {
   }, []);
   useEffect(() => {
     const el = document.getElementById('scoreArt') as HTMLCanvasElement | null;
-    if (result && el) drawScoreBadge(el, result.score);
+    if (result && el) {
+      drawScoreBadge(el, result.score);
+      window.setTimeout(() => document.getElementById('result')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    }
   }, [result]);
   function clear() {
     setResult(null); setSiteReport(null); setCritic(null);
