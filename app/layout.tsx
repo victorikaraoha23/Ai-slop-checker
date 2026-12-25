@@ -5,11 +5,12 @@ import './globals.css';
 import './components.css';
 import './result.css';
 import './lab.css';
+import './home-redesign.css';
 
 export const metadata: Metadata = {
-  title: 'slopcheck — is it AI slop?',
+  title: 'AI Slop Checker — website and content evaluation',
   description:
-    'Four instruments, one verdict. Scan sites for builder fingerprints, run text engines, dissect documents, read pixels.',
+    'Evaluate websites, written content, documents and screenshots. Get evidence-backed findings and practical recommendations.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

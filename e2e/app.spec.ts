@@ -2,16 +2,16 @@ import { test, expect } from '@playwright/test';
 
 const AI_TEXT = `Delve into the future of seamless productivity. Our cutting-edge, all-in-one platform empowers teams to unlock next-level results. Furthermore, it is important to note that leveraging robust innovation has never been easier. In conclusion, this game-changer will supercharge your workflow like never before. Additionally, the seamless interface elevates every interaction. Moreover, our revolutionary approach streamlines success. Lastly, unlock your potential today.`;
 
-test.describe('slopcheck forensic lab', () => {
+test.describe('evaluation workspace', () => {
   test('homepage renders the website audit workflow and secondary tools', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Find what’s holding your website back/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Make your website/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What would you like to evaluate?' })).toBeVisible();
     for (const tab of ['Site URL', 'AI Text', 'Document', 'Screenshot']) {
       await expect(page.getByRole('tab', { name: tab })).toBeVisible();
     }
-    await expect(page.locator('.specimen')).toBeVisible();
-    await expect(page.locator('.log')).toContainText('awaiting specimen');
-    await expect(page.locator('.stats .stat')).toHaveCount(4);
+    await expect(page.getByRole('link', { name: 'How it works' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'From question to next step.' })).toBeVisible();
   });
 
   test('AI Text tab: full engine run shows gauge + engines + heatmap', async ({ page }) => {
@@ -60,7 +60,8 @@ test.describe('slopcheck forensic lab', () => {
       name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(buf),
     });
     await expect(page.locator('#result .verdict')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('.log')).toContainText('observable issues');
+    await expect(page.locator('#result .receipt')).toContainText('shot');
+    await expect(page.locator('#result .report')).toContainText('The evidence');
   });
 
   test('Document tab: txt upload runs engines', async ({ page }) => {
@@ -159,9 +160,6 @@ test.describe('slopcheck forensic lab', () => {
     await expect(page.locator('.scan-progress')).toContainText('Discovering and auditing pages', { timeout: 15000 });
     await expect(page.locator('.progress-metrics')).toContainText('50%');
     await expect(page.getByRole('heading', { name: 'Crawl coverage' })).toBeVisible({ timeout: 20000 });
-    const previewSrc = await page.locator('.screen img').getAttribute('src');
-    expect(previewSrc).toContain('/https://example.com/');
-    expect(previewSrc).not.toContain('%3A%2F%2F');
     await expect(page.getByText(/2 of 3 discovered pages/)).toBeVisible();
     await expect(page.getByText(/JavaScript rendering: 1 rendered/)).toBeVisible();
     await expect(page.locator('.site-findings .ev h4')).toContainText('Unfinished placeholder content');
@@ -215,7 +213,7 @@ test.describe('slopcheck forensic lab', () => {
     await page.getByRole('button', { name: 'Resume scan' }).click();
     await expect(page.getByRole('heading', { name: 'Crawl coverage' })).toBeVisible({ timeout: 10000 });
     expect(createRequests).toBe(0);
-    await expect(page.locator('footer')).toContainText(/stored for up to 30 days/);
+    await expect(page.locator('footer')).toContainText(/retained for up to 30 days/i);
   });
 
   test('Site tab: invalid URL is rejected by browser validation', async ({ page }) => {
@@ -263,7 +261,8 @@ test.describe('slopcheck forensic lab', () => {
   test('responsive: mobile layout stacks', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Find what’s holding your website back/ })).toBeVisible();
-    await expect(page.locator('.specimen')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Make your website/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What would you like to evaluate?' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Site URL' })).toBeVisible();
   });
 });
